@@ -1,0 +1,335 @@
+{
+  "version": 1,
+  "reference_population": "Non-pregnant adults 19+; pregnancy, lactation and under 18 are not supported in v1",
+  "default_source": "NIH Office of Dietary Supplements fact sheets and National Academies Dietary Reference Intakes",
+  "review_status": "Checked against NIH ODS fact sheet references / National Academies DRI values on 2026-12-17 (direct ods.od.nih.gov fetch was Cloudflare-blocked; human source/safety-wording review remains at P2 gate)",
+  "nutrients": [
+    {
+      "key": "vitamin_a_ug",
+      "name": "Vitamin A",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 900,
+      "female": 700,
+      "age_adjustments": [],
+      "upper_limit": 3000,
+      "upper_limit_note": "preformed vitamin A",
+      "source": "NIH ODS Vitamin A fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_c_mg",
+      "name": "Vitamin C",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 90,
+      "female": 75,
+      "age_adjustments": [],
+      "upper_limit": 2000,
+      "upper_limit_note": null,
+      "source": "NIH ODS Vitamin C fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_d_ug",
+      "name": "Vitamin D",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 15,
+      "female": 15,
+      "age_adjustments": [
+        {
+          "min_age": 71,
+          "male": 20,
+          "female": 20
+        }
+      ],
+      "upper_limit": 100,
+      "upper_limit_note": null,
+      "source": "NIH ODS Vitamin D fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_e_mg",
+      "name": "Vitamin E",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 15,
+      "female": 15,
+      "age_adjustments": [],
+      "upper_limit": 1000,
+      "upper_limit_note": "supplemental",
+      "source": "NIH ODS Vitamin E fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_k_ug",
+      "name": "Vitamin K",
+      "unit": "ug",
+      "kind": "ai",
+      "male": 120,
+      "female": 90,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Vitamin K fact sheet; National Academies DRI"
+    },
+    {
+      "key": "thiamin_mg",
+      "name": "Thiamin",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 1.2,
+      "female": 1.1,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Thiamin fact sheet; National Academies DRI"
+    },
+    {
+      "key": "riboflavin_mg",
+      "name": "Riboflavin",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 1.3,
+      "female": 1.1,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Riboflavin fact sheet; National Academies DRI"
+    },
+    {
+      "key": "niacin_mg",
+      "name": "Niacin",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 16,
+      "female": 14,
+      "age_adjustments": [],
+      "upper_limit": 35,
+      "upper_limit_note": "supplemental",
+      "source": "NIH ODS Niacin fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_b6_mg",
+      "name": "Vitamin B6",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 1.3,
+      "female": 1.3,
+      "age_adjustments": [
+        {
+          "min_age": 51,
+          "male": 1.7,
+          "female": 1.5
+        }
+      ],
+      "upper_limit": 100,
+      "upper_limit_note": null,
+      "source": "NIH ODS Vitamin B6 fact sheet; National Academies DRI"
+    },
+    {
+      "key": "folate_ug",
+      "name": "Folate",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 400,
+      "female": 400,
+      "age_adjustments": [],
+      "upper_limit": 1000,
+      "upper_limit_note": "synthetic folic acid",
+      "source": "NIH ODS Folate fact sheet; National Academies DRI"
+    },
+    {
+      "key": "vitamin_b12_ug",
+      "name": "Vitamin B12",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 2.4,
+      "female": 2.4,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Vitamin B12 fact sheet; National Academies DRI"
+    },
+    {
+      "key": "choline_mg",
+      "name": "Choline",
+      "unit": "mg",
+      "kind": "ai",
+      "male": 550,
+      "female": 425,
+      "age_adjustments": [],
+      "upper_limit": 3500,
+      "upper_limit_note": null,
+      "source": "NIH ODS Choline fact sheet; National Academies DRI"
+    },
+    {
+      "key": "calcium_mg",
+      "name": "Calcium",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 1000,
+      "female": 1000,
+      "age_adjustments": [
+        {
+          "min_age": 51,
+          "sex": "female",
+          "female": 1200
+        },
+        {
+          "min_age": 71,
+          "sex": "male",
+          "male": 1200
+        }
+      ],
+      "upper_limit": 2500,
+      "upper_limit_note": "2500 up to age 50, 2000 from age 51",
+      "source": "NIH ODS Calcium fact sheet; National Academies DRI"
+    },
+    {
+      "key": "iron_mg",
+      "name": "Iron",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 8,
+      "female": 18,
+      "age_adjustments": [
+        {
+          "min_age": 51,
+          "sex": "female",
+          "female": 8
+        }
+      ],
+      "upper_limit": 45,
+      "upper_limit_note": null,
+      "source": "NIH ODS Iron fact sheet; National Academies DRI"
+    },
+    {
+      "key": "magnesium_mg",
+      "name": "Magnesium",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 400,
+      "female": 310,
+      "age_adjustments": [
+        {
+          "min_age": 31,
+          "male": 420,
+          "female": 320
+        }
+      ],
+      "upper_limit": 350,
+      "upper_limit_note": "supplemental only",
+      "source": "NIH ODS Magnesium fact sheet; National Academies DRI"
+    },
+    {
+      "key": "phosphorus_mg",
+      "name": "Phosphorus",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 700,
+      "female": 700,
+      "age_adjustments": [],
+      "upper_limit": 4000,
+      "upper_limit_note": null,
+      "source": "NIH ODS Phosphorus fact sheet; National Academies DRI"
+    },
+    {
+      "key": "potassium_mg",
+      "name": "Potassium",
+      "unit": "mg",
+      "kind": "ai",
+      "male": 3400,
+      "female": 2600,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Potassium fact sheet; National Academies DRI"
+    },
+    {
+      "key": "zinc_mg",
+      "name": "Zinc",
+      "unit": "mg",
+      "kind": "rda",
+      "male": 11,
+      "female": 8,
+      "age_adjustments": [],
+      "upper_limit": 40,
+      "upper_limit_note": null,
+      "source": "NIH ODS Zinc fact sheet; National Academies DRI"
+    },
+    {
+      "key": "copper_ug",
+      "name": "Copper",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 900,
+      "female": 900,
+      "age_adjustments": [],
+      "upper_limit": 10000,
+      "upper_limit_note": null,
+      "source": "NIH ODS Copper fact sheet; National Academies DRI"
+    },
+    {
+      "key": "manganese_mg",
+      "name": "Manganese",
+      "unit": "mg",
+      "kind": "ai",
+      "male": 2.3,
+      "female": 1.8,
+      "age_adjustments": [],
+      "upper_limit": 11,
+      "upper_limit_note": null,
+      "source": "NIH ODS Manganese fact sheet; National Academies DRI"
+    },
+    {
+      "key": "selenium_ug",
+      "name": "Selenium",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 55,
+      "female": 55,
+      "age_adjustments": [],
+      "upper_limit": 400,
+      "upper_limit_note": null,
+      "source": "NIH ODS Selenium fact sheet; National Academies DRI"
+    },
+    {
+      "key": "iodine_ug",
+      "name": "Iodine",
+      "unit": "ug",
+      "kind": "rda",
+      "male": 150,
+      "female": 150,
+      "age_adjustments": [],
+      "upper_limit": 1100,
+      "upper_limit_note": null,
+      "source": "NIH ODS Iodine fact sheet; National Academies DRI"
+    },
+    {
+      "key": "sodium_mg",
+      "name": "Sodium",
+      "unit": "mg",
+      "kind": "limit",
+      "male": 2300,
+      "female": 2300,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "NIH ODS Sodium fact sheet; National Academies DRI; AI 1500 mg",
+      "limit": 2300,
+      "note": "AI 1500 mg"
+    },
+    {
+      "key": "fiber_g",
+      "name": "Fiber",
+      "unit": "g",
+      "kind": "per_1000_kcal",
+      "male": null,
+      "female": null,
+      "age_adjustments": [],
+      "upper_limit": null,
+      "upper_limit_note": null,
+      "source": "National Academies DRI; 14 g per 1000 kcal",
+      "per_1000_kcal": 14
+    }
+  ],
+  "verified_on": "2026-12-17"
+}

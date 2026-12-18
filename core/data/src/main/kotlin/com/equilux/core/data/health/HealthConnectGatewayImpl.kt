@@ -1,0 +1,218 @@
+package com.equilux.core.data.health
+
+import android.content.Context
+import android.util.Log
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.changes.DeletionChange
+import androidx.health.connect.client.changes.UpsertionChange
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.request.AggregateRequest
+import androidx.health.connect.client.request.ChangesTokenRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import com.equilux.core.domain.data.HealthAvailability
+import com.equilux.core.domain.data.HealthConnectGateway
+import com.equilux.core.domain.data.HealthSleepRecord
+import com.equilux.core.domain.data.StepChanges
+import com.equilux.core.domain.data.StepDayAggregate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+
+class HealthConnectGatewayImpl(
+    private val context: Context,
+) : HealthConnectGateway {
+    private val client: HealthConnectClient? by lazy {
+        runCatching { HealthConnectClient.getOrCreate(context) }.getOrNull()
+    }
+
+    override fun availability(): HealthAvailability =
+        when (HealthConnectClient.getSdkStatus(context)) {
+            HealthConnectClient.SDK_AVAILABLE -> {
+                HealthAvailability(available = true, updateRequired = false)
+            }
+
+            HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED -> {
+                HealthAvailability(available = false, updateRequired = true)
+            }
+
+            else -> {
+                HealthAvailability(available = false, updateRequired = false)
+            }
+        }
+
+    override suspend fun hasStepsPermission(): Boolean =
+        runCatching {
+            val permission = HealthPermission.getReadPermission(StepsRecord::class)
+            client?.permissionController?.getGrantedPermissions()?.contains(permission) == true
+        }.getOrDefault(false)
+
+    override suspend fun readDaily(
+        startDate: LocalDate,
+        endDateInclusive: LocalDate,
+    ): List<StepDayAggregate> =
+        withContext(Dispatchers.IO) {
+            if (client == null) return@withContext emptyList()
+            val zone = ZoneId.systemDefault()
+            val dayCount = ChronoUnit.DAYS.between(startDate, endDateInclusive).toInt()
+            if (dayCount < 0 || dayCount > MAX_BACKFILL_DAYS) return@withContext emptyList()
+            (0..dayCount).mapNotNull { offset ->
+                val date = startDate.plusDays(offset.toLong())
+                val totals = aggregateRange(
+                    start = date.atStartOfDay(zone).toInstant(),
+                    end = date.plusDays(1).atStartOfDay(zone).toInstant(),
+                ) ?: return@mapNotNull null
+                StepDayAggregate(
+                    localDate = date,
+                    steps = totals.steps,
+                    distanceMeters = totals.distanceMeters,
+                    activeKcal = totals.activeKcal,
+                )
+            }
+        }
+
+    override suspend fun readHourly(date: LocalDate): List<Int> =
+        withContext(Dispatchers.IO) {
+            if (client == null) return@withContext emptyList()
+            val zone = ZoneId.systemDefault()
+            (0 until 24).map { hour ->
+                val start = date.atStartOfDay(zone).plusHours(hour.toLong()).toInstant()
+                val end = start.plusSeconds(3600)
+                val totals = aggregateRange(start, end) ?: return@map 0
+                totals.steps.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            }
+        }
+
+    override suspend fun hasSleepPermission(): Boolean =
+        runCatching {
+            val permission = HealthPermission.getReadPermission(SleepSessionRecord::class)
+            client?.permissionController?.getGrantedPermissions()?.contains(permission) == true
+        }.getOrDefault(false)
+
+    override suspend fun readSleep(
+        startDate: LocalDate,
+        endDateInclusive: LocalDate,
+    ): List<HealthSleepRecord> =
+        withContext(Dispatchers.IO) {
+            val activeClient = client ?: return@withContext emptyList()
+            val zone = ZoneId.systemDefault()
+            val start = startDate.atStartOfDay(zone).toInstant()
+            val end = endDateInclusive.plusDays(1).atStartOfDay(zone).toInstant()
+            val response = runCatching {
+                activeClient.readRecords(
+                    ReadRecordsRequest(
+                        recordType = SleepSessionRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(start, end),
+                    ),
+                )
+            }.getOrNull() ?: return@withContext emptyList()
+            response.records
+                .mapNotNull { record ->
+                    val startLocal = record.startTime.atZone(zone)
+                    val endLocal = record.endTime.atZone(zone)
+                    val localDate = endLocal.toLocalDate()
+                    if (localDate < startDate || localDate > endDateInclusive) {
+                        return@mapNotNull null
+                    }
+                    val deep = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_DEEP)
+                    val rem = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_REM)
+                    HealthSleepRecord(
+                        localDate = localDate,
+                        bedtimeMinutes = startLocal.hour * 60 + startLocal.minute,
+                        wakeMinutes = endLocal.hour * 60 + endLocal.minute,
+                        deepMinutes = deep,
+                        remMinutes = rem,
+                    )
+                }.groupBy { it.localDate }
+                .map { (_, sessions) -> sessions.maxByOrNull { sleepMinutesBetween(it) } }
+                .filterNotNull()
+                .sortedBy { it.localDate }
+        }
+
+    private fun stageMinutes(
+        stages: List<SleepSessionRecord.Stage>,
+        stageType: Int,
+    ): Int =
+        stages
+            .filter { it.stage == stageType }
+            .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
+            .toInt()
+            .coerceAtLeast(0)
+
+    private fun sleepMinutesBetween(record: HealthSleepRecord): Int {
+        val diff = record.wakeMinutes - record.bedtimeMinutes
+        return if (diff > 0) diff else diff + 1440
+    }
+
+    override suspend fun readChanges(token: String?): StepChanges =
+        withContext(Dispatchers.IO) {
+            val activeClient = client ?: return@withContext StepChanges(emptySet(), null, expired = true)
+            val request = ChangesTokenRequest(recordTypes = setOf(StepsRecord::class))
+            val startToken = token ?: runCatching { activeClient.getChangesToken(request) }.getOrNull()
+                ?: return@withContext StepChanges(emptySet(), null, expired = true)
+            val response = runCatching { activeClient.getChanges(startToken) }.getOrNull()
+                ?: return@withContext StepChanges(emptySet(), null, expired = true)
+            if (response.changesTokenExpired) {
+                return@withContext StepChanges(emptySet(), null, expired = true)
+            }
+            val zone = ZoneId.systemDefault()
+            val dates = mutableSetOf<LocalDate>()
+            var needsRefresh = false
+            response.changes.forEach { change ->
+                when (change) {
+                    is UpsertionChange -> {
+                        val record = change.record
+                        if (record is StepsRecord) dates += record.startTime.atZone(zone).toLocalDate()
+                    }
+
+                    is DeletionChange -> {
+                        needsRefresh = true
+                    }
+                }
+            }
+            StepChanges(
+                changedDates = dates,
+                nextToken = response.nextChangesToken,
+                expired = needsRefresh,
+            )
+        }
+
+    private suspend fun aggregateRange(
+        start: Instant,
+        end: Instant,
+    ): StepTotals? {
+        val activeClient = client ?: return null
+        return runCatching {
+            val response = activeClient.aggregate(
+                AggregateRequest(
+                    metrics = setOf(StepsRecord.COUNT_TOTAL),
+                    timeRangeFilter = TimeRangeFilter.between(start, end),
+                ),
+            )
+            val steps = response[StepsRecord.COUNT_TOTAL] ?: 0L
+            StepTotals(
+                steps = steps,
+                distanceMeters = steps * 0.762,
+                activeKcal = steps * 0.04,
+            )
+        }.onFailure { error ->
+            Log.w("EquiluxHealth", "aggregate failed: " + error.javaClass.simpleName + ": " + error.message)
+        }.getOrNull()
+    }
+
+    private data class StepTotals(
+        val steps: Long,
+        val distanceMeters: Double,
+        val activeKcal: Double,
+    )
+
+    private companion object {
+        const val MAX_BACKFILL_DAYS = 30
+    }
+}

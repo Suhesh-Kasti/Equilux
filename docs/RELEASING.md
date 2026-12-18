@@ -1,0 +1,73 @@
+# Pushing Equilux to GitHub and publishing an APK release
+
+## 1. Prepare and push the repository
+
+Secrets are gitignored: `.env`, `server/.env`, `keystore.properties`, `*.jks`, `*.keystore`, `local.properties`, `.admin-credentials`, `.commandcode/`, build outputs and APKs. Never force-add them.
+
+```bash
+cd /home/schizo/Study/equilux
+git status
+git add .
+git commit -m "feat: complete Equilux app phases and release build"
+gh repo create equilux --private --source=. --remote=origin --push
+# or if the repo already exists:
+git remote add origin git@github.com:<you>/equilux.git
+git push -u origin main
+```
+
+Check `git status --short` is clean and `git log` contains no secrets before pushing. Rotate any secret that may ever have been committed.
+
+## 2. Build a release APK locally
+
+```bash
+./gradlew :app:assembleRelease --console=plain
+ls -lh app/build/outputs/apk/release/app-release.apk
+```
+
+For a production-signed APK, create a local keystore and a gitignored `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`. Without it the build falls back to the local debug key for tester sideloads. Verify the package with:
+
+```bash
+apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk
+```
+
+## 3. Put the APK in GitHub Releases
+
+### Option A: GitHub website (easiest)
+
+1. Open the repo on GitHub.
+2. Right sidebar → Releases → Draft a new release.
+3. Click “Choose a tag” → type `v0.1.0` → Create new tag.
+4. Title: `Equilux v0.1.0`. Paste release notes.
+5. Drag `app-release.apk` into the “Attach binaries” box and rename it to `equilux-v0.1.0.apk`.
+6. Click “Publish release”.
+7. The public download link is `https://github.com/<user>/<repo>/releases/download/v0.1.0/equilux-v0.1.0.apk`.
+
+### Option B: GitHub CLI
+
+```bash
+gh release create v0.1.0 \
+  app/build/outputs/apk/release/app-release.apk#equilux-v0.1.0.apk \
+  --title "Equilux v0.1.0" \
+  --notes "Equilux Android release. Move. Fuel. Rest."
+```
+
+### Option C: automatic on tag push
+
+`.github/workflows/android-release.yml` builds the APKs on every push and automatically attaches `equilux-vX.apk` when a `v*` tag is pushed:
+
+```bash
+git tag v0.1.0
+git push origin main --tags
+```
+
+Note: CI builds without your private keystore use the debug fallback signer. For production signing, add keystore secrets in GitHub Actions and decode them into `keystore.properties` in a workflow step; never commit the keystore.
+
+## 4. Installing a release on a phone
+
+Copy or download the APK on the phone, open it and allow “Install unknown apps” for that browser/file manager once. Or with USB debugging:
+
+```bash
+adb install -r equilux-v0.1.0.apk
+```
+
+If an older tester build is installed, uninstall it first when the signing key changes: `adb uninstall com.equilux.app`.

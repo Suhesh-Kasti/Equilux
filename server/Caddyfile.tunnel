@@ -1,0 +1,31 @@
+{
+	auto_https off
+	admin off
+}
+
+# Public origin behind Cloudflare Tunnel (cloudflared -> http://127.0.0.1:8090).
+:8090 {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	# Admin UI and superuser routes are never exposed through the tunnel.
+	@admin path /_ /_/* /api/collections/_superusers/* /api/settings /api/settings/* /api/backups /api/backups/* /api/logs /api/logs/* /api/crons /api/crons/*
+	handle @admin {
+		respond "Not found" 404
+	}
+
+	handle {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy pocketbase:8090 {
+			health_uri /api/health
+		}
+	}
+}

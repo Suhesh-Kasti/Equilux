@@ -1,0 +1,29 @@
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.cxx/
+*.apk
+*.aab
+# Signing and secrets
+*.jks
+*.keystore
+keystore.properties
+.admin-credentials
+.env
+server/.env
+# Server data
+server/pb_data/
+# OS
+.DS_Store
+
+# Command Code local state
+.commandcode/
+
+# Release artifacts
+dist/
+*.log
