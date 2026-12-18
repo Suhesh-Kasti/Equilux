@@ -77,12 +77,28 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="docs/releases/${GITHUB_REF_NAME}.md"
-          if [ ! -f "$NOTES" ]; then NOTES=""; fi
-          if [ -n "$NOTES" ]; then
-            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes-file "$NOTES"
-          else
-            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes "Equilux Android release ${GITHUB_REF_NAME}"
-          fi
-          cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
-          gh release upload "$GITHUB_REF_NAME" "equilux-${GITHUB_REF_NAME}.apk" --clobber
+          {
+            set -x
+            NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+            if [ ! -f "$NOTES" ]; then NOTES=""; fi
+            if [ -n "$NOTES" ]; then
+              gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes-file "$NOTES"
+            else
+              gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes "Equilux Android release ${GITHUB_REF_NAME}"
+            fi
+            cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
+            gh release upload "$GITHUB_REF_NAME" "equilux-${GITHUB_REF_NAME}.apk" --clobber
+          } > release.log 2>&1 || { cat release.log; exit 1; }
+      - name: Report release failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Release log:"
+            cat release.log 2>/dev/null || true
+            echo ""
+            echo "Build log tail:"
+            tail -n 30 build.log 2>/dev/null || true
+          } > ci-release-error.txt
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "CI release debug $(date +%s)" --body-file ci-release-error.txt || true
