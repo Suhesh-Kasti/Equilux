@@ -2,7 +2,7 @@ name: Android build and release APK
 
 on:
   push:
-    branches: [main]
+    branches: [master, main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -13,19 +13,27 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Checkout repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git init
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --depth=1 origin "${GITHUB_SHA}"
+          git checkout FETCH_HEAD
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
-      - name: Install Android SDK platform
-        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0" "platform-tools" >/dev/null
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-37.2" "build-tools;36.0.0" "platform-tools" >/dev/null
       - name: Make gradlew executable
         run: chmod +x gradlew
       - name: Build debug and release APK
-        run: |
-          ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
+        run: ./gradlew :app:assembleDebug :app:assembleRelease --console=plain
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -38,6 +46,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux $GITHUB_REF_NAME" --notes "Equilux Android release $GITHUB_REF_NAME"
+          NOTES="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ ! -f "$NOTES" ]; then NOTES=""; fi
+          if [ -n "$NOTES" ]; then
+            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes-file "$NOTES"
+          else
+            gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes "Equilux Android release ${GITHUB_REF_NAME}"
+          fi
           cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
           gh release upload "$GITHUB_REF_NAME" "equilux-${GITHUB_REF_NAME}.apk" --clobber
