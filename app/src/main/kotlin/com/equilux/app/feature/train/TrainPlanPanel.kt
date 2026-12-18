@@ -5,10 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -56,38 +54,49 @@ fun TrainPlanPanel(
     var editingWeekday by rememberSaveable { mutableStateOf<Int?>(null) }
     var showManual by rememberSaveable { mutableStateOf(false) }
     Column(
-        modifier = modifier.fillMaxWidth().eqPanelSurface(shape = RoundedCornerShape(24.dp)).padding(EqSpacing.m),
-        verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(EqSpacing.m),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
-            Text(
-                text = stringResource(R.string.train_plan_section_title),
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = colors.ink,
-                modifier = Modifier.weight(1f),
-            )
-            PillChip(
-                text = stringResource(R.string.train_manual_button),
-                onClick = { showManual = true },
-                modifier = Modifier.testTag("train_manual_button"),
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .eqPanelSurface(shape = RoundedCornerShape(24.dp))
+                .padding(EqSpacing.m),
+            verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EqSpacing.s),
+            ) {
+                Text(
+                    text = stringResource(R.string.train_plan_section_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                PillChip(
+                    text = stringResource(R.string.train_manual_button),
+                    onClick = { showManual = true },
+                    modifier = Modifier.testTag("train_manual_button"),
+                )
+            }
+            weekdays.forEach { weekday ->
+                val saved = wellness.plans.lastOrNull { it.weekday == weekday }
+                EqDivider()
+                SettingRow(
+                    title = weekdayName(weekday),
+                    subtitle = when {
+                        saved == null -> stringResource(R.string.train_plan_empty)
+                        saved.restDay -> stringResource(R.string.train_plan_rest_day)
+                        else -> saved.name
+                    },
+                    onClick = { editingWeekday = weekday },
+                    modifier = Modifier.testTag("train_plan_day_$weekday"),
+                )
+            }
         }
-        weekdays.forEach { weekday ->
-            val saved = wellness.plans.lastOrNull { it.weekday == weekday }
-            EqDivider()
-            SettingRow(
-                title = weekdayName(weekday),
-                subtitle = when {
-                    saved == null -> stringResource(R.string.train_plan_empty)
-                    saved.restDay -> stringResource(R.string.train_plan_rest_day)
-                    else -> saved.name
-                },
-                onClick = { editingWeekday = weekday },
-                modifier = Modifier.testTag("train_plan_day_$weekday"),
-            )
-        }
+        MuscleFrequencyCard(wellness = wellness)
     }
-    MuscleFrequencyCard(wellness = wellness, modifier = modifier)
     editingWeekday?.let { weekday ->
         PlanEditorSheet(
             weekday = weekday,
@@ -127,10 +136,7 @@ fun TrainPlanPanel(
 }
 
 @Composable
-private fun MuscleFrequencyCard(
-    wellness: WellnessSnapshot,
-    modifier: Modifier = Modifier,
-) {
+private fun MuscleFrequencyCard(wellness: WellnessSnapshot) {
     val colors = LocalEqColors.current
     val since = LocalDate.now().minusDays(6).toString()
     val counts = remember(wellness.workouts) {
@@ -143,7 +149,7 @@ private fun MuscleFrequencyCard(
             .sortedByDescending { it.value }
     }
     Column(
-        modifier = modifier.fillMaxWidth().eqPanelSurface(shape = RoundedCornerShape(24.dp)).padding(EqSpacing.m),
+        modifier = Modifier.fillMaxWidth().eqPanelSurface(shape = RoundedCornerShape(24.dp)).padding(EqSpacing.m),
         verticalArrangement = Arrangement.spacedBy(EqSpacing.xs),
     ) {
         Text(
@@ -187,7 +193,7 @@ private fun PlanEditorSheet(
     val selected = musclesRaw.split(",").filter { it.isNotBlank() }.toSet()
     EqBottomSheet(visible = true, onDismiss = onDismiss, title = stringResource(R.string.train_plan_dialog_title)) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
         ) {
             Text(
@@ -262,7 +268,7 @@ private fun ManualWorkoutSheet(
     val minutes = durationText.toIntOrNull()?.coerceIn(1, 600)
     EqBottomSheet(visible = true, onDismiss = onDismiss, title = stringResource(R.string.train_manual_dialog_title)) {
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
         ) {
             OutlinedTextField(
