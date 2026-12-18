@@ -71,3 +71,25 @@ adb install -r equilux-v0.1.0.apk
 ```
 
 If an older tester build is installed, uninstall it first when the signing key changes: `adb uninstall com.equilux.app`.
+
+## Automatic CI releases
+
+Every push to `master`/`main` (and any `v*` tag) runs `.github/workflows/android-release.yml`:
+
+1. Builds debug and release APKs on GitHub Actions.
+2. Uploads the workflow artifact `equilux-apk`.
+3. Creates or updates the GitHub Release for the version in `app/build.gradle.kts` (`v<versionName>`).
+4. Attaches `equilux-v<version>.apk` and `update.json` (versionCode, versionName, APK URL, SHA-256, size, changelog).
+
+### Where the changelog goes
+
+Add `docs/releases/vX.Y.Z.md` before pushing. That file becomes the GitHub Release notes and the `changelog` inside `update.json` and the in-app update dialog.
+
+### Pushing an app update (OTA)
+
+1. Bump `versionCode` (must increase) and `versionName` in `app/build.gradle.kts`.
+2. Write `docs/releases/vX.Y.Z.md`.
+3. Commit and push to `master` (or push a `vX.Y.Z` tag).
+4. CI publishes the new release and `update.json`; the PocketBase `/api/equilux/update` hook reads the latest release manifest automatically. The app checks it on launch and Settings -> Software update.
+
+If GitHub is unreachable from the server, the hook falls back to the `APP_UPDATE_*` variables in `server/.env`.
