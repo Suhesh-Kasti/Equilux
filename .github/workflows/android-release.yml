@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 jobs:
   build:
@@ -46,25 +45,10 @@ jobs:
         run: |
           set -o pipefail
           ./gradlew :app:assembleDebug :app:assembleRelease --console=plain > build.log 2>&1 || true
-          tail -n 80 build.log
+          tail -n 60 build.log
           if grep -q "BUILD SUCCESSFUL" build.log; then exit 0; fi
           grep -E "FAILURE|What went wrong|Could not|Execution failed|Caused by|> Task .* FAILED|error:|e: " build.log | tail -n 25 | while IFS= read -r line; do echo "::error::${line}"; done
           exit 1
-      - name: Report build failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          {
-            echo "Build debug log:"
-            if [ -f build.log ]; then tail -n 100 build.log; else echo "no build.log"; fi
-            echo ""
-            echo "SDK home: $ANDROID_HOME"
-            ls "$ANDROID_HOME/platforms" 2>&1 || true
-            ls "$ANDROID_HOME/build-tools" 2>&1 || true
-            ls "$ANDROID_HOME/cmdline-tools" 2>&1 || true
-          } > ci-error.txt
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "CI debug $(date +%s)" --body-file ci-error.txt || true
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -72,16 +56,22 @@ jobs:
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/debug/app-debug.apk
-      - name: Attach APK to GitHub Release on tag
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)"/\1/')
+            TAG="v${VER}"
+          fi
+          export TAG
+          cp app/build/outputs/apk/release/app-release.apk "equilux-${TAG}.apk"
           python3 - <<'PY' > release.log 2>&1 || { cat release.log; exit 1; }
-          import json, os, sys, urllib.request, urllib.error
+          import hashlib, json, os, re, sys, urllib.request, urllib.error
           repo = os.environ["GITHUB_REPOSITORY"]
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["TAG"]
           token = os.environ["GH_TOKEN"]
           asset = f"equilux-{tag}.apk"
           base = f"https://api.github.com/repos/{repo}"
@@ -98,11 +88,26 @@ jobs:
                   return e.code, e.read().decode()
           notes_path = f"docs/releases/{tag}.md"
           notes = open(notes_path).read() if os.path.exists(notes_path) else f"Equilux Android release {tag}"
+          gradle = open("app/build.gradle.kts").read()
+          version_code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
+          version_name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
+          with open(asset, "rb") as f:
+              apk = f.read()
+          manifest = {
+              "versionCode": version_code,
+              "versionName": version_name,
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
+              "sha256": hashlib.sha256(apk).hexdigest(),
+              "sizeBytes": len(apk),
+              "changelog": notes,
+          }
+          with open("update.json", "w") as f:
+              json.dump(manifest, f, indent=2)
           code, body = call("GET", f"{base}/releases/tags/{tag}")
           if code == 200:
               rid = body["id"]
               for a in body.get("assets", []):
-                  if a["name"] == asset:
+                  if a["name"] in (asset, "update.json"):
                       call("DELETE", f"{base}/releases/assets/{a['id']}")
               call("PATCH", f"{base}/releases/{rid}", json.dumps({"body": notes}).encode())
           elif code == 404:
@@ -112,23 +117,9 @@ jobs:
               rid = body["id"]
           else:
               print("release lookup failed", code, body); sys.exit(1)
-          with open(asset, "rb") as f:
-              data = f.read()
-          code, body = call("POST", f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name={asset}", data, "application/octet-stream")
-          if code not in (200, 201):
-              print("upload failed", code, body); sys.exit(1)
-          print("release asset uploaded:", body.get("browser_download_url"))
+          for name, payload, ctype in ((asset, apk, "application/octet-stream"), ("update.json", open("update.json", "rb").read(), "application/json")):
+              code, body = call("POST", f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name={name}", payload, ctype)
+              if code not in (200, 201):
+                  print("upload failed", name, code, body); sys.exit(1)
+              print("uploaded:", body.get("browser_download_url"))
           PY
-      - name: Report release failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          {
-            echo "Release log:"
-            cat release.log 2>/dev/null || true
-            echo ""
-            echo "Build log tail:"
-            tail -n 30 build.log 2>/dev/null || true
-          } > ci-release-error.txt
-          gh issue create --repo "$GITHUB_REPOSITORY" --title "CI release debug $(date +%s)" --body-file ci-release-error.txt || true
