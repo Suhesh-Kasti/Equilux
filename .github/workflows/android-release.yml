@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  issues: write
 
 jobs:
   build:
@@ -49,6 +50,21 @@ jobs:
           if grep -q "BUILD SUCCESSFUL" build.log; then exit 0; fi
           grep -E "FAILURE|What went wrong|Could not|Execution failed|Caused by|> Task .* FAILED|error:|e: " build.log | tail -n 25 | while IFS= read -r line; do echo "::error::${line}"; done
           exit 1
+      - name: Report build failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "Build debug log:"
+            if [ -f build.log ]; then tail -n 100 build.log; else echo "no build.log"; fi
+            echo ""
+            echo "SDK home: $ANDROID_HOME"
+            ls "$ANDROID_HOME/platforms" 2>&1 || true
+            ls "$ANDROID_HOME/build-tools" 2>&1 || true
+            ls "$ANDROID_HOME/cmdline-tools" 2>&1 || true
+          } > ci-error.txt
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "CI debug $(date +%s)" --body-file ci-error.txt || true
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
