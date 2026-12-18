@@ -20,6 +20,7 @@ services:
       APP_UPDATE_SHA256: ${APP_UPDATE_SHA256:-}
       APP_UPDATE_SIZE_BYTES: ${APP_UPDATE_SIZE_BYTES:-0}
       APP_UPDATE_CHANGELOG: ${APP_UPDATE_CHANGELOG:-Bug fixes and improvements}
+      APP_UPDATE_MANIFEST_URL: ${APP_UPDATE_MANIFEST_URL:-}
     volumes:
       - pb_data:/pb/pb_data
     ports:
@@ -52,6 +53,7 @@ services:
       - "127.0.0.1:8090:8090"
     volumes:
       - ./Caddyfile.tunnel:/etc/caddy/Caddyfile:ro
+      - ../downloads:/srv/downloads:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [internal]

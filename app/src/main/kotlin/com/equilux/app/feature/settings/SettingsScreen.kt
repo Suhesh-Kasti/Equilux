@@ -9,11 +9,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.equilux.app.BuildConfig
 import com.equilux.app.R
 import com.equilux.app.devToolsEnabled
 import com.equilux.app.feature.account.AccountSummary
@@ -21,7 +26,7 @@ import com.equilux.app.feature.fuel.FuelAiCard
 import com.equilux.app.feature.move.HealthConnectCard
 import com.equilux.app.update.UpdateSettingsCard
 import com.equilux.app.update.UpdateViewModel
-import com.equilux.core.design.components.EqDivider
+import com.equilux.core.design.components.EqDialog
 import com.equilux.core.design.components.EqTopBar
 import com.equilux.core.design.components.GroupedList
 import com.equilux.core.design.components.SettingRow
@@ -31,27 +36,6 @@ import com.equilux.core.domain.data.UserProfile
 import com.equilux.core.domain.preferences.IconLook
 import com.equilux.core.domain.preferences.ThemeSettings
 import com.equilux.core.domain.wellness.WellnessSnapshot
-
-private data class PlaceholderRow(
-    val titleRes: Int,
-    val icon: ImageVector,
-)
-
-private data class PlaceholderGroup(
-    val titleRes: Int,
-    val rows: List<PlaceholderRow>,
-)
-
-private val PlaceholderGroups = listOf(
-    PlaceholderGroup(
-        R.string.settings_section_privacy,
-        listOf(PlaceholderRow(R.string.settings_app_lock_row, EqIcons.Lock)),
-    ),
-    PlaceholderGroup(
-        R.string.settings_section_about,
-        listOf(PlaceholderRow(R.string.settings_about_row, EqIcons.Info)),
-    ),
-)
 
 @Composable
 fun SettingsScreen(
@@ -74,6 +58,8 @@ fun SettingsScreen(
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontal = Modifier.padding(horizontal = EqSpacing.page)
+    var showPermissions by rememberSaveable { mutableStateOf(false) }
+    var showAbout by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("settings_screen"),
         contentPadding = PaddingValues(bottom = EqSpacing.section + navBottom),
@@ -103,17 +89,43 @@ fun SettingsScreen(
         item { BackupCard(modifier = horizontal) }
         item { LivePillCard(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
         updateViewModel?.let { vm -> item { UpdateSettingsCard(viewModel = vm, modifier = horizontal) } }
-        items(PlaceholderGroups.size) { index ->
-            val group = PlaceholderGroups[index]
-            PlaceholderSection(
-                titleRes = group.titleRes,
-                rows = group.rows,
-                modifier = horizontal,
-            )
+        item {
+            GroupedList(title = stringResource(R.string.settings_section_privacy), modifier = horizontal) {
+                SettingRow(
+                    title = stringResource(R.string.settings_permissions_row),
+                    subtitle = stringResource(R.string.settings_permissions_subtitle),
+                    icon = EqIcons.Lock,
+                    onClick = { showPermissions = true },
+                    modifier = Modifier.testTag("settings_permissions"),
+                )
+            }
+        }
+        item {
+            GroupedList(title = stringResource(R.string.settings_section_about), modifier = horizontal) {
+                SettingRow(
+                    title = stringResource(R.string.settings_about_row),
+                    subtitle = stringResource(R.string.about_version_subtitle, BuildConfig.VERSION_NAME),
+                    icon = EqIcons.Info,
+                    onClick = { showAbout = true },
+                    modifier = Modifier.testTag("settings_about"),
+                )
+            }
         }
         if (devToolsEnabled) {
             item { DesignLabGroup(onOpenDesignLab = onOpenDesignLab, modifier = horizontal) }
         }
+    }
+    if (showPermissions) {
+        PermissionsDialog(onDismiss = { showPermissions = false })
+    }
+    if (showAbout) {
+        EqDialog(
+            visible = true,
+            onDismiss = { showAbout = false },
+            title = stringResource(R.string.settings_about_row),
+            text = stringResource(R.string.about_dialog_body),
+            dismissLabel = stringResource(R.string.health_rationale_close),
+        )
     }
 }
 
@@ -154,24 +166,5 @@ private fun DesignLabGroup(
             onClick = onOpenDesignLab,
             modifier = Modifier.testTag("settings_design_lab"),
         )
-    }
-}
-
-@Composable
-private fun PlaceholderSection(
-    titleRes: Int,
-    rows: List<PlaceholderRow>,
-    modifier: Modifier = Modifier,
-) {
-    val later = stringResource(R.string.settings_later)
-    GroupedList(title = stringResource(titleRes), modifier = modifier) {
-        rows.forEachIndexed { index, row ->
-            SettingRow(
-                title = stringResource(row.titleRes),
-                subtitle = later,
-                icon = row.icon,
-            )
-            if (index < rows.lastIndex) EqDivider()
-        }
     }
 }

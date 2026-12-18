@@ -99,13 +99,13 @@ API keys are stored only in the Keystore-backed SecretStore and are never export
 | P1 Design system and shell | Done | Themes, glass, scenes, companion, navigation, Settings, Design lab |
 | P2 Data core, auth and sync | Done | Encrypted Room/SQLCipher, SecretStore, PocketBase auth/sync, production server |
 | P3 Onboarding, profile, Today | Done | Companion welcome/auth, 5-step onboarding, profile editor/history, Today layout editor, real data |
-| P4 Move and steps | Done | Health Connect steps, sensor fallback, StepSyncWorker, real Move/History calendar |
+| P4 Move and steps | Done | Health Connect steps/sleep/workouts/distance/calories/heart/weight/body fat permissions, sensor fallback, StepSyncWorker, Move/History calendar, Settings permission center |
 | P5 Rest and sleep | Mostly done | READ_SLEEP/stages, manual log, sleep timer, score/consistency, mood card; dedicated sync collections remain |
-| P6 Train and gym | Mostly done | Workouts, timer, finish sheet with muscle chips, calendar markers, balance gym burn; plan editor remains |
+| P6 Train and gym | Mostly done | Workouts, timer, finish sheet, weekly plan editor (weekday/name/muscles/rest), manual workout entry, 7-day muscle frequency, calendar markers, balance gym burn; dedicated workouts collection sync remains |
 | P7 Fuel core and AI | Mostly done | Real Fuel/water, Gemini/OpenAI/Anthropic-compatible settings, Keystore key, vision/text meal analysis with editable quantities, usual foods; offline queue/model list remain |
 | P8 Barcode, notifications, live pill | Mostly done | CameraX barcode scanner, smart rules, live pill with progress style/actions, Today actions; Tier A edge cases and 24h battery verification remain |
 | P9 Balance, insights, delight | Mostly done | Balance/recap screen, estimates, streaks/stickers/reactions, insight rules; method sheets and dedicated celebrations remain |
-| P10 Hardening and release | In progress | README/user guide, release workflow/docs, GitHub checklist; production keystore signing, accessibility/TalkBack, macrobenchmarks, 24h battery, release security checklist and in-app update prompt remain |
+| P10 Hardening and release | In progress | README/user guide, release workflow/docs, in-app OTA prompt + Settings update card (v1.0.1 manifest live), Settings > Privacy > Permissions center; production keystore secrets, accessibility/TalkBack, macrobenchmarks, 24h battery and release security checklist remain |
 
 Task list: #10 pill reminders, #18 in-app update prompt, #22 lock-screen subtle live pill, plus dedicated per-collection sync migrations, workout plan editor, LLM offline queue/model fetch/repair retry, and P10 manual device checks.
 

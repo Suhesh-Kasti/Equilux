@@ -93,3 +93,7 @@ Add `docs/releases/vX.Y.Z.md` before pushing. That file becomes the GitHub Relea
 4. CI publishes the new release and `update.json`; the PocketBase `/api/equilux/update` hook reads the latest release manifest automatically. The app checks it on launch and Settings -> Software update.
 
 If GitHub is unreachable from the server, the hook falls back to the `APP_UPDATE_*` variables in `server/.env`.
+
+### Required signing secrets
+
+CI refuses to publish an unsigned/ephemeral-signed APK. Configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Register the same keystore SHA-1 in Google Cloud for the Android OAuth client `com.equilux.app` (see `docs/auth-google.md` section 6) so Google Sign-In and OTA updates work on every release.

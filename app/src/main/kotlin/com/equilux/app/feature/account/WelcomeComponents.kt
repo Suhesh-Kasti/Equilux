@@ -3,7 +3,7 @@ package com.equilux.app.feature.account
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -33,12 +33,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -270,23 +268,11 @@ internal fun GoogleButton(
 
 @Composable
 private fun GoogleGMark() {
-    Canvas(modifier = Modifier.size(20.dp)) {
-        val stroke = 2.8.dp.toPx()
-        val topLeft = Offset(stroke / 2f, stroke / 2f)
-        val arcSize = androidx.compose.ui.geometry
-            .Size(size.width - stroke, size.height - stroke)
-        drawArc(Color(0xFFEA4335), -165f, 60f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        drawArc(Color(0xFFFBBC05), -105f, 60f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        drawArc(Color(0xFF34A853), 45f, 60f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        drawArc(Color(0xFF4285F4), -45f, 90f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
-        drawLine(
-            color = Color(0xFF4285F4),
-            start = Offset(size.width * 0.52f, size.height * 0.5f),
-            end = Offset(size.width * 0.94f, size.height * 0.5f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-    }
+    Image(
+        painter = painterResource(R.drawable.ic_google_g),
+        contentDescription = null,
+        modifier = Modifier.size(20.dp),
+    )
 }
 
 @Composable

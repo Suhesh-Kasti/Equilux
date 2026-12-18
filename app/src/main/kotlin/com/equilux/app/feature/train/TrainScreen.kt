@@ -108,6 +108,7 @@ fun TrainScreen(
                 modifier = horizontal,
             )
         }
+        item { TrainPlanPanel(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
         item { TrainExercisesHeader(count = plan.exercises.size, modifier = horizontal) }
         items(plan.exercises.size, key = { index -> plan.exercises[index].nameRes }) { index ->
             ExerciseCard(

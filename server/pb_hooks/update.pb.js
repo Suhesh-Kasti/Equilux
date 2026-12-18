@@ -4,7 +4,9 @@
 routerAdd("GET", "/api/equilux/update", (c) => {
   const manifestUrl = $os.getenv("APP_UPDATE_MANIFEST_URL") || "https://github.com/Suhesh-Kasti/Equilux/releases/latest/download/update.json"
   try {
-    const res = $http.send({ url: manifestUrl, method: "GET", timeout: 8, headers: { "Accept": "application/json" } })
+    const sep = manifestUrl.indexOf("?") >= 0 ? "&" : "?"
+    const bustUrl = manifestUrl + sep + "_ts=" + Date.now()
+    const res = $http.send({ url: bustUrl, method: "GET", timeout: 8, headers: { "Accept": "application/json", "Cache-Control": "no-cache" } })
     if (res.statusCode === 200 && res.json && res.json.versionCode) {
       const m = res.json
       const bullets = (m.changelog || "")

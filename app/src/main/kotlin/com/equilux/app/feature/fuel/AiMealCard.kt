@@ -1,5 +1,7 @@
 package com.equilux.app.feature.fuel
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -44,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
 import com.equilux.app.R
 import com.equilux.core.design.components.EqIcon
@@ -96,6 +99,25 @@ fun AiMealCard(
 }
 
 @Composable
+private fun rememberMealCameraLauncher(
+    context: android.content.Context,
+    onBitmap: (Bitmap) -> Unit,
+    onDenied: () -> Unit,
+): () -> Unit {
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap ->
+        if (bitmap != null) onBitmap(bitmap)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) cameraLauncher.launch(null) else onDenied()
+    }
+    return {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) cameraLauncher.launch(null) else permissionLauncher.launch(Manifest.permission.CAMERA)
+    }
+}
+
+@Composable
 fun AiMealSheet(
     settings: AiSettings,
     onDismiss: () -> Unit,
@@ -113,17 +135,21 @@ fun AiMealSheet(
     var analyzed by remember { mutableStateOf<AnalyzedMeal?>(null) }
     var items by remember { mutableStateOf<List<AnalyzedItem>>(emptyList()) }
     val analyzingLabel = stringResource(R.string.ai_analyzing)
-    val cameraLauncher =
-        rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
-            if (bitmap != null) {
-                imageBytes = downscaleJpeg(bitmap)
-                mimeType = "image/jpeg"
-                status = "Photo captured"
-                failed = false
-            }
-        }
+    val launchCamera = rememberMealCameraLauncher(
+        context = context,
+        onBitmap = { bitmap ->
+            imageBytes = downscaleJpeg(bitmap)
+            mimeType = "image/jpeg"
+            status = "Photo captured"
+            failed = false
+        },
+        onDenied = {
+            status = "Allow camera access in Settings > Privacy > Permissions."
+            failed = true
+        },
+    )
     LaunchedEffect(autoLaunchCamera) {
-        if (autoLaunchCamera) cameraLauncher.launch(null)
+        if (autoLaunchCamera) launchCamera()
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -187,7 +213,7 @@ fun AiMealSheet(
                         failed = failed,
                         busy = busy,
                         canAnalyze = !busy && (imageBytes != null || description.isNotBlank()),
-                        onCamera = { cameraLauncher.launch(null) },
+                        onCamera = { launchCamera() },
                         onPick = {
                             picker.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),

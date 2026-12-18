@@ -20,6 +20,12 @@
 		respond "Not found" 404
 	}
 
+	handle_path /downloads/* {
+		root * /srv/downloads
+		file_server
+		header Cache-Control "public, max-age=300"
+	}
+
 	handle {
 		request_body {
 			max_size 2MB

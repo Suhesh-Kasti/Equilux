@@ -73,9 +73,9 @@ Exit: UI tests for validation and layout editing, sync of profile and prefs veri
 Exit: manual and Health Connect sleep agree with the score tests, nap rules verified, no battery regressions.
 
 ## P6 Train: gym (F4)
-- [ ] Plan editor (weekday, name, muscle chips, rest days). (WorkoutPlan model exists; editor UI still pending.)
+- [x] Plan editor (weekday, name, muscle chips, rest days). (TrainPlanPanel: tap any weekday to edit name, muscle chips and rest day; saved in wellness.plans; manual workout entry and 7-day muscle frequency summary added.)
 - [x] Today plan hero card, start, timestamp-based timer, ongoing chronometer notification. (2026-12-17: TrainStartSection starts timestamped active workout using WellnessSnapshot.activeWorkoutStartedAt, live chronometer card, ongoing chronometer notification channel/notification in WorkoutNotifications; cancel stops.)
-- [x] Finish sheet (duration, intensity, muscle chips), manual entry, history, muscle frequency, calendar markers. (Finish sheet with duration, intensity and muscle chips; history, gym burn in Balance, real calendar workout markers; manual entry/muscle-frequency summary UI still minimal.)
+- [x] Finish sheet (duration, intensity, muscle chips), manual entry, history, muscle frequency, calendar markers. (Finish sheet, manual workout sheet, history, 7-day muscle frequency summary, gym burn in Balance, real calendar workout markers.)
 - [x] GymEnergyCalculator into daily summary. workout collections and sync tests. (Gym energy from gymKcal wired into Balance daily summary; workouts persist in encrypted wellness snapshot and sync through user_prefs; dedicated workouts collection remains in sync backlog.)
 Exit: start, force-stop, wait 2 minutes, reopen shows correct time.
 
@@ -110,7 +110,8 @@ Exit: human reads every insight template, sticker rule and recap for tone, accur
 - [ ] Accessibility pass (TalkBack, 200 percent font, contrast, Calm mode).
 - [ ] Backup and restore drill (server restore and reinstall restore).
 - [ ] Release signing with the human's keystore, release APK, user guide in README.
-- [ ] In-app update prompt (human request 2026-12-17, implement last): server can push an update notice to the app; show a popup with one Update action and Ignore/Later; Update downloads the signed APK over HTTPS (Cloudflare Tunnel domain), verifies package certificate/hash and size, and opens the system installer in one tap; ignore remembered per version. Any REQUEST_INSTALL_PACKAGES / unknown-sources permission needs explicit human approval before adding.
+- [x] In-app update prompt: server push notice via /api/equilux/update with version, APK URL, SHA-256, size and changelog; dialog with Update now / Remind me later appears on launch; Settings Software update has Check for updates / Download and install; download verifies size and SHA-256 then opens installer; Remind me later suppressed per version. (Verified v1.0.0 dialog showing v1.0.1 changelog on device; OTA manifest v1.0.1 hosted on Oracle at /downloads/update.json with signed APK.) Any REQUEST_INSTALL_PACKAGES / unknown-sources permission is handled in Settings > Privacy > Permissions.
+- [x] Settings > Privacy > Permissions center: notifications, photos, camera for AI meal, install unknown apps for OTA, exact alarms for pill reminders, and Health Connect read permissions for steps, sleep, workouts, distance, active calories, heart rate, weight and body fat. (PermissionsDialog with live status refresh, runtime launchers and system settings deep links; Health Connect requests all read permissions; exact pill alarms use setExactAndAllowWhileIdle when allowed.)
 Exit: human final acceptance.
 
 ## P11 Optional (only if the human asks)

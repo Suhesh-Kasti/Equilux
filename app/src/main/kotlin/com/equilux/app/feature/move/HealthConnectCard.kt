@@ -30,10 +30,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
-import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.SleepSessionRecord
-import androidx.health.connect.client.records.StepsRecord
 import com.equilux.app.R
+import com.equilux.app.steps.HealthPermissions
 import com.equilux.app.steps.HealthSyncRunner
 import com.equilux.core.design.components.EqDialog
 import com.equilux.core.design.components.EqIcon
@@ -48,8 +46,8 @@ import kotlinx.coroutines.launch
 fun HealthConnectCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val stepsPermission = remember { HealthPermission.getReadPermission(StepsRecord::class) }
-    val sleepPermission = remember { HealthPermission.getReadPermission(SleepSessionRecord::class) }
+    val stepsPermission = remember { HealthPermissions.steps }
+    val sleepPermission = remember { HealthPermissions.sleep }
     val sdkStatus = remember { HealthConnectClient.getSdkStatus(context) }
     val available = sdkStatus == HealthConnectClient.SDK_AVAILABLE
     var stepsGranted by remember { mutableStateOf(false) }
@@ -109,7 +107,7 @@ fun HealthConnectCard(modifier: Modifier = Modifier) {
             confirmLabel = stringResource(R.string.move_health_allow),
             onConfirm = {
                 showRationale = false
-                launcher.launch(setOf(stepsPermission, sleepPermission))
+                launcher.launch(HealthPermissions.all.toSet())
             },
             dismissLabel = stringResource(R.string.common_cancel),
         ) {

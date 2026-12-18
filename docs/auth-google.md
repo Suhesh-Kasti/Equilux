@@ -35,3 +35,31 @@ Create a project, configure the OAuth consent screen (Testing mode is fine for p
 ## 5. Tests
 
 Unit tests with recorded responses for: valid token, wrong audience, expired, unverified email, closed mode rejection, allowlist acceptance and rejection, account linking by email, repeated sign-in idempotency. Device test: install, sign in, create data, uninstall, reinstall, restore, verify data and that AI key is absent.
+
+## 6. Fixing "Sign-in cancelled" (package / SHA-1 registration)
+
+Google Play Services returns `GetCredentialCancellationException` when the signing certificate is not registered for the package. Check logcat for:
+
+`This android application is not registered to use OAuth2.0, please confirm the package name and SHA-1 certificate fingerprint match what you registered in Google Developer Console.`
+
+Register Android OAuth clients in Google Cloud Console (same project as the Web client):
+
+| Android OAuth client package name | SHA-1 certificate fingerprint |
+|---|---|
+| `com.equilux.app.debug` | debug signing key SHA-1 |
+| `com.equilux.app` | release signing key SHA-1 |
+
+Get the local debug key fingerprint:
+
+```bash
+keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1:
+```
+
+The Equilux CI release workflow requires a stable signing keystore. Add these repository secrets (Settings -> Secrets and variables -> Actions) using the same keystore whose SHA-1 is registered for `com.equilux.app`:
+
+- `ANDROID_KEYSTORE_BASE64`: `base64 -w0 <keystore path>`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEY_PASSWORD`
+
+For the local debug keystore these are `base64 -w0 ~/.android/debug.keystore`, `android`, `androiddebugkey`, `android`. If the Android OAuth client is created after a release was already installed with a different signature, uninstall that build once and install the newly signed release. Every future CI/OTA build keeps the same signature.
