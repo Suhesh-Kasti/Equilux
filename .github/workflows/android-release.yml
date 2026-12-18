@@ -77,18 +77,48 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          {
-            set -x
-            NOTES="docs/releases/${GITHUB_REF_NAME}.md"
-            if [ ! -f "$NOTES" ]; then NOTES=""; fi
-            if [ -n "$NOTES" ]; then
-              gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes-file "$NOTES"
-            else
-              gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Equilux ${GITHUB_REF_NAME}" --notes "Equilux Android release ${GITHUB_REF_NAME}"
-            fi
-            cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
-            gh release upload "$GITHUB_REF_NAME" "equilux-${GITHUB_REF_NAME}.apk" --clobber
-          } > release.log 2>&1 || { cat release.log; exit 1; }
+          cp app/build/outputs/apk/release/app-release.apk "equilux-${GITHUB_REF_NAME}.apk"
+          python3 - <<'PY' > release.log 2>&1 || { cat release.log; exit 1; }
+          import json, os, sys, urllib.request, urllib.error
+          repo = os.environ["GITHUB_REPOSITORY"]
+          tag = os.environ["GITHUB_REF_NAME"]
+          token = os.environ["GH_TOKEN"]
+          asset = f"equilux-{tag}.apk"
+          base = f"https://api.github.com/repos/{repo}"
+          def call(method, url, data=None, ctype="application/json"):
+              headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "equilux-ci"}
+              if data is not None:
+                  headers["Content-Type"] = ctype
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=180) as r:
+                      raw = r.read().decode()
+                      return r.status, json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as e:
+                  return e.code, e.read().decode()
+          notes_path = f"docs/releases/{tag}.md"
+          notes = open(notes_path).read() if os.path.exists(notes_path) else f"Equilux Android release {tag}"
+          code, body = call("GET", f"{base}/releases/tags/{tag}")
+          if code == 200:
+              rid = body["id"]
+              for a in body.get("assets", []):
+                  if a["name"] == asset:
+                      call("DELETE", f"{base}/releases/assets/{a['id']}")
+              call("PATCH", f"{base}/releases/{rid}", json.dumps({"body": notes}).encode())
+          elif code == 404:
+              code, body = call("POST", f"{base}/releases", json.dumps({"tag_name": tag, "name": f"Equilux {tag}", "body": notes, "draft": False, "prerelease": False}).encode())
+              if code not in (200, 201):
+                  print("create failed", code, body); sys.exit(1)
+              rid = body["id"]
+          else:
+              print("release lookup failed", code, body); sys.exit(1)
+          with open(asset, "rb") as f:
+              data = f.read()
+          code, body = call("POST", f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name={asset}", data, "application/octet-stream")
+          if code not in (200, 201):
+              print("upload failed", code, body); sys.exit(1)
+          print("release asset uploaded:", body.get("browser_download_url"))
+          PY
       - name: Report release failure
         if: failure()
         env:
