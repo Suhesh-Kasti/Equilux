@@ -4,7 +4,7 @@
 
 Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.6
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.7
 
 ## Features
 
@@ -79,12 +79,13 @@ Open **Settings > AI provider** in the app. Current model presets (December 2026
 
 | Provider | Base URL | Default model | Other suggested models |
 |---|---|---|---|
-| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-4-hydrogen` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` |
+| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-4-hydrogen` | automatic fallback: `gemini-3.8-flash`, then `gemini-3.5-flash-lite` (per API key) |
 | OpenAI | `https://api.openai.com/v1` | `gpt-6-luna` | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra` |
 | Anthropic | `https://api.anthropic.com` | `claude-haiku-5-5` | `claude-sonnet-5-5`, `claude-opus-5-5` |
 | Local AI (Ollama/LM Studio) | `http://127.0.0.1:11434/v1` or `http://<LAN-IP>:11434/v1` | `llama3.2` (editable) | loaded from your server |
 | DeepSeek/OpenRouter/custom | provider base URL | provider model | loaded from provider |
 
+- **Free Gemini strategy (per key):** `gemini-4-hydrogen` first with `reasoning_effort: low` for best portion accuracy; on per-model 429 rate limit it automatically retries the same photo on `gemini-3.8-flash`, then `gemini-3.5-flash-lite` before moving to the next saved API key.
 - **Multiple API keys:** Settings > AI provider supports up to 12 saved keys with **+ Add key**; keys are masked, removable, tried in order, and automatically skipped for the rest of the day when exhausted. The daily request cap scales with the number of saved keys.
 - API keys are stored only in the Android Keystore-backed `SecretStore` and are never synced or included in exports. Local/LAN servers may leave the key blank.
 - Switching provider clears the previous provider's model list and resets to that provider's default; **Models** loads chat models only, filters provider mismatches and normalizes `models/` prefixes. **Test connection** reports the model being tested and clear URL/key/model errors. Confirm the estimates consent toggle before saving.

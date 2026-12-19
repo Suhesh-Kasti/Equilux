@@ -3,7 +3,6 @@ package com.equilux.core.data.ai
 import com.equilux.core.domain.wellness.LlmResponseParser
 import com.equilux.core.domain.wellness.LlmValidator
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -68,16 +67,23 @@ class LlmHttpClient {
                     responseFormat = !gemini,
                     temperature = true,
                     maxCompletion = false,
+                    reasoningEffort = if (gemini) reasoningEffortFor(cleanModel) else null,
                 )
             }
             var result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, body)
             if (result.isFailure && is400(result)) {
-                val minimal = JsonObject(body.filterKeys { it != "response_format" && it != "temperature" })
+                val minimal = JsonObject(
+                    body.filterKeys {
+                        it != "response_format" && it != "temperature" && it != "reasoning_effort"
+                    },
+                )
                 result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, minimal)
             }
             if (result.isFailure && is400(result) && body.containsKey("max_tokens")) {
                 val alt = JsonObject(
-                    body.filterKeys { it != "max_tokens" && it != "response_format" && it != "temperature" } +
+                    body.filterKeys {
+                        it != "max_tokens" && it != "response_format" && it != "temperature" && it != "reasoning_effort"
+                    } +
                         ("max_completion_tokens" to JsonPrimitive(maxTokens)),
                 )
                 result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, alt)
@@ -87,6 +93,13 @@ class LlmHttpClient {
                 if (content.isBlank()) error(emptyResponseMessage(raw))
                 content
             }
+        }
+
+    private fun reasoningEffortFor(model: String): String =
+        when {
+            model.contains("gemini-helium", true) -> "minimal"
+            model.contains("gemini-2.5", true) -> "none"
+            else -> "low"
         }
 
     private fun userMessage(
@@ -117,10 +130,12 @@ class LlmHttpClient {
         responseFormat: Boolean,
         temperature: Boolean,
         maxCompletion: Boolean,
+        reasoningEffort: String?,
     ): JsonObject =
         buildJsonObject {
             put("model", model)
             if (temperature) put("temperature", 0.1)
+            if (reasoningEffort != null) put("reasoning_effort", reasoningEffort)
             if (maxCompletion) put("max_completion_tokens", maxTokens) else put("max_tokens", maxTokens)
             if (responseFormat) put("response_format", buildJsonObject { put("type", "json_object") })
             put(
@@ -237,10 +252,6 @@ class LlmHttpClient {
         }
     }
 
-    private fun shouldRetry(message: String): Boolean =
-        message.contains("HTTP 408") || message.contains("HTTP 5") || message.contains("busy right now") ||
-            message.contains("timed out", ignoreCase = true)
-
     private fun is400(result: Result<String>): Boolean = result.exceptionOrNull()?.message?.contains("HTTP 400") == true
 
     private suspend fun requestWithRetry(
@@ -248,16 +259,7 @@ class LlmHttpClient {
         protocol: String,
         apiKey: String,
         body: JsonObject,
-    ): Result<String> {
-        var result = request(url, protocol, apiKey, body.toString())
-        var attempt = 0
-        while (result.isFailure && shouldRetry(result.exceptionOrNull()?.message.orEmpty()) && attempt < 2) {
-            delay(900L * (attempt + 1))
-            result = request(url, protocol, apiKey, body.toString())
-            attempt++
-        }
-        return result
-    }
+    ): Result<String> = request(url, protocol, apiKey, body.toString())
 
     private fun openAiUserContent(
         prompt: String,
@@ -320,8 +322,8 @@ class LlmHttpClient {
         runCatching {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
-                connectTimeout = 20000
-                readTimeout = 90000
+                connectTimeout = 15000
+                readTimeout = 25000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
                 applyAuth(this, protocol, apiKey)

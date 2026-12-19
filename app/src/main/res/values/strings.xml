@@ -739,4 +739,6 @@
     <string name="fuel_ai_add_key">+ Add key</string>
     <string name="fuel_ai_remove_key">Remove</string>
     <string name="fuel_ai_keys_help">Keys are used in order. When one reaches its daily limit, Equilux switches to the next key automatically.</string>
+    <string name="ai_meal_analyzing_image">AI is analyzing your photo…</string>
+    <string name="ai_meal_analyzing_subtitle">Identifying food, portions and nutrition</string>
 </resources>

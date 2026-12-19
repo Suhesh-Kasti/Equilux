@@ -25,6 +25,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.net.URI
 import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.math.roundToInt
@@ -162,7 +163,7 @@ object AiController {
             lastError = error
             val message = error?.message.orEmpty()
             if (isKeyOrQuotaError(message)) {
-                AiKeyStore.markExhausted(context, key)
+                handleKeyFailure(context, key, message)
             } else {
                 return result
             }
@@ -183,8 +184,9 @@ object AiController {
             if (result.isSuccess) return result
             val error = result.exceptionOrNull()
             lastError = error
-            if (!isKeyOrQuotaError(error?.message.orEmpty())) return result
-            AiKeyStore.markExhausted(context, key)
+            val message = error?.message.orEmpty()
+            if (!isKeyOrQuotaError(message)) return result
+            handleKeyFailure(context, key, message)
         }
         return Result.failure(lastError ?: IllegalStateException("Could not load models."))
     }
@@ -223,25 +225,120 @@ object AiController {
         }
         if (validation != null) return Result.failure(IllegalStateException(validation))
         val prompt = buildMealPrompt(foodDescription, imageBytes != null)
-        var lastError: Throwable? = null
-        for (key in keys) {
-            val attempt = analyzeWithKey(context, settings, key, prompt, imageBytes, mimeType)
-            if (attempt.isSuccess) return attempt
-            val error = attempt.exceptionOrNull()
-            lastError = error
-            if (error is PermanentAiException) return Result.failure(error)
-            if (isKeyOrQuotaError(error?.message.orEmpty())) {
-                AiKeyStore.markExhausted(context, key)
-            }
-        }
-        return Result.failure(
-            lastError ?: IllegalStateException("AI analysis failed on all API keys. Please try again."),
+        return analyzeAcrossKeys(
+            context = context,
+            settings = settings,
+            keys = keys,
+            models = candidateModels(settings),
+            prompt = prompt,
+            imageBytes = imageBytes,
+            mimeType = mimeType,
         )
     }
 
-    private class PermanentAiException(
+    private suspend fun analyzeAcrossKeys(
+        context: Context,
+        settings: AiSettings,
+        keys: List<String>,
+        models: List<String>,
+        prompt: String,
+        imageBytes: ByteArray?,
+        mimeType: String?,
+    ): Result<AnalyzedMeal> {
+        var lastError: Throwable? = null
+        for ((keyIndex, key) in keys.withIndex()) {
+            for ((modelIndex, model) in models.withIndex()) {
+                val attempt = analyzeWithKey(
+                    context = context,
+                    settings = settings.copy(model = model),
+                    key = key,
+                    prompt = prompt,
+                    imageBytes = imageBytes,
+                    mimeType = mimeType,
+                )
+                if (attempt.isSuccess) {
+                    android.util.Log.i("EquiluxAI", "Meal analyzed with model=$model key=${keyIndex + 1}")
+                    return attempt
+                }
+                val error = attempt.exceptionOrNull()
+                lastError = error
+                val message = error?.message.orEmpty()
+                android.util.Log.w(
+                    "EquiluxAI",
+                    "Key ${keyIndex + 1} model $model failed: ${LlmResponseParser.redact(message.take(220))}",
+                )
+                if (isConfigError(message)) return Result.failure(error ?: IllegalStateException(message))
+                if (isKeyError(message) && keyFailureEndsKey(message, modelIndex == models.lastIndex)) {
+                    handleKeyFailure(context, key, message)
+                    break
+                }
+            }
+        }
+        val summary = lastError?.message ?: "AI analysis failed on all keys and models."
+        return Result.failure(
+            IllegalStateException(
+                if (keys.size > 1 || models.size > 1) "All keys/models were tried. Last error: $summary" else summary,
+            ),
+        )
+    }
+
+    private fun keyFailureEndsKey(
         message: String,
-    ) : Exception(message)
+        lastModelForKey: Boolean,
+    ): Boolean {
+        val lower = message.lowercase()
+        val invalidKey = lower.contains("401") || lower.contains("403") || lower.contains("api key rejected")
+        return invalidKey || lastModelForKey
+    }
+
+    private fun candidateModels(settings: AiSettings): List<String> {
+        val configured = LlmValidator.normalizeModelId(settings.model).ifBlank { "gemini-4-hydrogen" }
+        val host = runCatching { URI(settings.baseUrl.trim()).host?.lowercase() }.getOrNull().orEmpty()
+        val fallback = when {
+            host.contains("generativelanguage.googleapis.com") || configured.contains("gemini", true) -> listOf(
+                "gemini-4-hydrogen",
+                "gemini-3.8-flash",
+                "gemini-3.5-flash-lite",
+            )
+
+            host == "api.openai.com" -> listOf("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol")
+
+            host.contains("anthropic.com") -> listOf("claude-haiku-5-5", "claude-sonnet-5-5")
+
+            else -> emptyList()
+        }
+        return (listOf(configured) + fallback).distinct().take(3)
+    }
+
+    private fun isConfigError(message: String): Boolean =
+        message.contains("Invalid AI endpoint") || message.contains("Add your API key and model") ||
+            message.contains("Add a model name")
+
+    private fun isKeyError(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("api key rejected") || lower.contains("401") || lower.contains("403") ||
+            lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") ||
+            lower.contains("exhausted") || lower.contains("billing") || lower.contains("permission")
+    }
+
+    private fun handleKeyFailure(
+        context: Context,
+        key: String,
+        message: String,
+    ) {
+        val lower = message.lowercase()
+        val temporary = lower.contains("perminute") || lower.contains("per minute") ||
+            lower.contains("retry in") || lower.contains("try again") ||
+            (
+                lower.contains("429") && !lower.contains("perday") && !lower.contains("per day") &&
+                    !lower.contains("daily")
+            )
+        if (temporary) {
+            AiKeyStore.markCooldown(context, key)
+        } else {
+            AiKeyStore.markExhausted(context, key)
+        }
+    }
 
     private suspend fun analyzeWithKey(
         context: Context,
@@ -254,17 +351,9 @@ object AiController {
         val client = entry(context).llmHttpClient()
         val first = requestMealJson(client, settings, key, prompt, imageBytes, mimeType)
         if (first.isFailure) {
-            val error = first.exceptionOrNull() ?: IllegalStateException("AI request failed")
-            val message = error.message.orEmpty()
-            return if (message.contains("404") || message.contains("Invalid AI endpoint") ||
-                message.contains("Add your API key and model")
-            ) {
-                Result.failure(PermanentAiException(message))
-            } else {
-                Result.failure(error)
-            }
+            return Result.failure(first.exceptionOrNull() ?: IllegalStateException("AI request failed"))
         }
-        val text = first.getOrElse { return Result.failure(it) }
+        val text = first.getOrNull().orEmpty()
         val parsed = parseMealResponse(text)
         if (parsed != null) return Result.success(parsed)
         val repairPrompt = "$prompt IMPORTANT: previous answer was invalid JSON. Return ONLY the JSON object."
@@ -274,8 +363,7 @@ object AiController {
             Result.success(repairedMeal)
         } else {
             Result.failure(
-                repaired.exceptionOrNull()
-                    ?: IllegalStateException("The AI response was not valid JSON."),
+                repaired.exceptionOrNull() ?: IllegalStateException("The AI response was not valid JSON."),
             )
         }
     }
@@ -313,7 +401,7 @@ object AiController {
         mimeType: String?,
     ): Result<String> =
         try {
-            withTimeout(90_000) {
+            withTimeout(30_000) {
                 client.chat(
                     protocol = settings.protocol,
                     baseUrl = settings.baseUrl,
@@ -327,7 +415,7 @@ object AiController {
                 )
             }
         } catch (_: TimeoutCancellationException) {
-            Result.failure(IllegalStateException("AI request timed out after 90 seconds."))
+            Result.failure(IllegalStateException("AI request timed out after 30 seconds."))
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (error: Exception) {

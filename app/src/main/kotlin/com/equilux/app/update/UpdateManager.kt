@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -158,7 +159,8 @@ class UpdateViewModel
         private suspend fun downloadAndVerify(manifest: UpdateManifest): File =
             withContext(Dispatchers.IO) {
                 val dir = File(context.filesDir, "updates").apply { mkdirs() }
-                val file = File(dir, "equilux-update.apk")
+                dir.listFiles()?.filter { it.extension.equals("apk", true) }?.forEach { it.delete() }
+                val file = File(dir, "equilux-${manifest.versionName}.apk")
                 val connection = (URL(manifest.apkUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 15000
                     readTimeout = 60000
@@ -177,6 +179,19 @@ class UpdateViewModel
                 if (!digest.equals(manifest.sha256, ignoreCase = true)) {
                     file.delete()
                     error("Checksum mismatch")
+                }
+                val info = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+                    ?: run {
+                        file.delete()
+                        error("Downloaded file is not a valid APK")
+                    }
+                val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+                if (code != manifest.versionCode || info.versionName != manifest.versionName) {
+                    file.delete()
+                    error(
+                        "Downloaded APK is v${info.versionName} ($code), " +
+                            "expected v${manifest.versionName} (${manifest.versionCode})",
+                    )
                 }
                 file
             }

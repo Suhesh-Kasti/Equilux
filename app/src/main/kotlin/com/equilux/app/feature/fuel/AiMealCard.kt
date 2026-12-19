@@ -1,3 +1,5 @@
+@file:Suppress("LongMethod")
+
 package com.equilux.app.feature.fuel
 
 import android.Manifest
@@ -6,9 +8,18 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.SweepGradient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,6 +51,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -59,6 +83,7 @@ import com.equilux.core.design.icons.EqIcons
 import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
+import com.equilux.core.design.tokens.LocalEqMotion
 import com.equilux.core.domain.wellness.AiSettings
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import kotlinx.coroutines.Dispatchers
@@ -211,6 +236,7 @@ fun AiMealSheet(
                 val meal = analyzed
                 if (meal == null) {
                     MealInputContent(
+                        imageBytes = imageBytes,
                         description = description,
                         onDescriptionChange = { description = it.take(400) },
                         status = status,
@@ -283,6 +309,7 @@ fun AiMealSheet(
 
 @Composable
 private fun MealInputContent(
+    imageBytes: ByteArray?,
     description: String,
     onDescriptionChange: (String) -> Unit,
     status: String,
@@ -299,6 +326,9 @@ private fun MealInputContent(
         style = MaterialTheme.typography.bodySmall,
         color = colors.secondaryText,
     )
+    if (imageBytes != null) {
+        MealImagePreview(imageBytes = imageBytes, analyzing = busy)
+    }
     OutlinedTextField(
         value = description,
         onValueChange = onDescriptionChange,
@@ -333,6 +363,120 @@ private fun MealInputContent(
         onClick = onAnalyze,
         modifier = Modifier.fillMaxWidth().testTag("ai_meal_analyze"),
     )
+}
+
+@Composable
+private fun MealImagePreview(
+    imageBytes: ByteArray,
+    analyzing: Boolean,
+) {
+    val colors = LocalEqColors.current
+    val reduced = LocalEqMotion.current.reduced
+    val bitmap = remember(imageBytes) {
+        runCatching { BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)?.asImageBitmap() }.getOrNull()
+    } ?: return
+    val transition = rememberInfiniteTransition(label = "aiBorderShine")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = if (reduced) 0f else 360f,
+        animationSpec = infiniteRepeatable(animation = tween(3200, easing = LinearEasing)),
+        label = "aiBorderRotation",
+    )
+    val shineColors = intArrayOf(
+        0xFFFFD166.toInt(),
+        0xFFFF9EC4.toInt(),
+        0xFFB69CFF.toInt(),
+        0xFF7FB8FF.toInt(),
+        0xFF6FE7D2.toInt(),
+        0xFFFFD166.toInt(),
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 140.dp, max = 230.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.chip)
+            .testTag("ai_meal_preview"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = "Selected meal photo",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 230.dp),
+        )
+        if (analyzing) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        val radius = 22.dp.toPx()
+                        val cx = size.width / 2f
+                        val cy = size.height / 2f
+                        val matrix = Matrix().apply { setRotate(rotation, cx, cy) }
+                        val shader = SweepGradient(cx, cy, shineColors, null).apply { setLocalMatrix(matrix) }
+                        drawIntoCanvas { canvas ->
+                            val native = canvas.nativeCanvas
+                            val inset = 2.dp.toPx()
+                            val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                style = Paint.Style.STROKE
+                                strokeWidth = 9.dp.toPx()
+                                strokeCap = Paint.Cap.ROUND
+                                alpha = 64
+                                this.shader = shader
+                            }
+                            native.drawRoundRect(
+                                inset,
+                                inset,
+                                size.width - inset,
+                                size.height - inset,
+                                radius,
+                                radius,
+                                glowPaint,
+                            )
+                            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                style = Paint.Style.STROKE
+                                strokeWidth = 3.dp.toPx()
+                                strokeCap = Paint.Cap.ROUND
+                                this.shader = shader
+                            }
+                            native.drawRoundRect(
+                                inset,
+                                inset,
+                                size.width - inset,
+                                size.height - inset,
+                                radius,
+                                radius,
+                                borderPaint,
+                            )
+                        }
+                    },
+            )
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(colors.ink.copy(alpha = 0.70f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                EqIcon(
+                    icon = EqIcons.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD166),
+                    size = 15.dp,
+                )
+                Text(
+                    text = stringResource(R.string.ai_meal_analyzing_image),
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onAccent,
+                    modifier = Modifier.testTag("ai_meal_analyzing"),
+                )
+            }
+        }
+    }
 }
 
 @Composable

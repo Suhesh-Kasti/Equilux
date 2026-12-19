@@ -68,7 +68,8 @@ object AiKeyStore {
     ): List<String> {
         val override = overrideKey?.trim()?.takeIf { it.isNotBlank() }
         if (override != null) return listOf(override)
-        val fresh = listKeys(context).filterNot { isExhausted(context, it) }
+        val now = System.currentTimeMillis()
+        val fresh = listKeys(context).filterNot { isExhausted(context, it) || isCoolingDown(context, it, now) }
         if (fresh.isNotEmpty()) return fresh
         return if (LlmValidator.isLocalEndpoint(baseUrl)) listOf("") else emptyList()
     }
@@ -88,11 +89,29 @@ object AiKeyStore {
         prefs(context).edit { putString(hash(key), LocalDate.now().toString()) }
     }
 
+    fun markCooldown(
+        context: Context,
+        key: String,
+        millis: Long = 65_000L,
+    ) {
+        if (key.isBlank()) return
+        prefs(context).edit { putLong("cooldown_${key.hashCode()}", System.currentTimeMillis() + millis) }
+    }
+
+    private fun isCoolingDown(
+        context: Context,
+        key: String,
+        now: Long,
+    ): Boolean = prefs(context).getLong("cooldown_${key.hashCode()}", 0L) > now
+
     private fun clearExhausted(
         context: Context,
         key: String,
     ) {
-        prefs(context).edit { remove(hash(key)) }
+        prefs(context).edit {
+            remove(hash(key))
+            remove("cooldown_${key.hashCode()}")
+        }
     }
 
     private suspend fun writeKeys(
