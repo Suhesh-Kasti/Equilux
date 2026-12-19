@@ -27,3 +27,7 @@ server/pb_data/
 # Release artifacts
 dist/
 *.log
+
+# Staged signed release APKs for CI publishing
+!release-apk/
+!release-apk/*.apk
