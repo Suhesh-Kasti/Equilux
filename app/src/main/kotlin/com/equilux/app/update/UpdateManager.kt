@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
@@ -185,7 +184,7 @@ class UpdateViewModel
                         file.delete()
                         error("Downloaded file is not a valid APK")
                     }
-                val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
+                val code = info.longVersionCode.toInt()
                 if (code != manifest.versionCode || info.versionName != manifest.versionName) {
                     file.delete()
                     error(

@@ -469,7 +469,6 @@
     <string name="sleep_log_action">Log last night</string>
     <string name="sleep_log_bedtime">Bedtime</string>
     <string name="sleep_log_wake">Wake time</string>
-    <string name="sleep_log_hour_fmt">%1$02d:00</string>
     <string name="sleep_log_hours">%1$.1f hours in bed</string>
     <string name="sleep_log_save">Save sleep</string>
     <string name="train_active_title">%1$s in progress</string>
@@ -740,5 +739,6 @@
     <string name="fuel_ai_remove_key">Remove</string>
     <string name="fuel_ai_keys_help">Keys are used in order. When one reaches its daily limit, Equilux switches to the next key automatically.</string>
     <string name="ai_meal_analyzing_image">AI is analyzing your photo…</string>
-    <string name="ai_meal_analyzing_subtitle">Identifying food, portions and nutrition</string>
+    <string name="sleep_log_time_fmt">%1$02d:%2$02d</string>
+    <string name="sleep_log_interval_hint">Times use 15-minute steps.</string>
 </resources>

@@ -55,13 +55,15 @@ fun SleepLogCard(
     )
     if (sheetOpen && onUpdateWellness != null) {
         SleepLogSheet(
+            initialBedtime = latest?.bedtimeMinutes ?: (23 * 60),
+            initialWake = latest?.wakeMinutes ?: (7 * 60),
             onDismiss = { sheetOpen = false },
-            onSave = { bedtimeHour, wakeHour ->
+            onSave = { bedtimeMinutes, wakeMinutes ->
                 val entry = SleepEntry(
                     id = Ids.newId(),
                     localDate = today,
-                    bedtimeMinutes = bedtimeHour * 60,
-                    wakeMinutes = wakeHour * 60,
+                    bedtimeMinutes = bedtimeMinutes,
+                    wakeMinutes = wakeMinutes,
                     source = "manual",
                 )
                 onUpdateWellness.invoke { snapshot ->
@@ -138,23 +140,41 @@ private fun SleepLogCardBody(
 
 @Composable
 private fun SleepLogSheet(
+    initialBedtime: Int,
+    initialWake: Int,
     onDismiss: () -> Unit,
     onSave: (Int, Int) -> Unit,
 ) {
-    var bedtime by rememberSaveable { mutableIntStateOf(23) }
-    var wake by rememberSaveable { mutableIntStateOf(7) }
+    var bedtime by rememberSaveable { mutableIntStateOf(snapToQuarterHour(initialBedtime)) }
+    var wake by rememberSaveable { mutableIntStateOf(snapToQuarterHour(initialWake)) }
     EqBottomSheet(
         visible = true,
         onDismiss = onDismiss,
         title = stringResource(R.string.sleep_log_title),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
-            HourStepper(label = stringResource(R.string.sleep_log_bedtime), hour = bedtime, onChange = { bedtime = it })
-            HourStepper(label = stringResource(R.string.sleep_log_wake), hour = wake, onChange = { wake = it })
+            TimeStepper(
+                label = stringResource(R.string.sleep_log_bedtime),
+                minutes = bedtime,
+                onChange = { bedtime = it },
+                testTag = "sleep_bedtime_stepper",
+            )
+            TimeStepper(
+                label = stringResource(R.string.sleep_log_wake),
+                minutes = wake,
+                onChange = { wake = it },
+                testTag = "sleep_wake_stepper",
+            )
             Text(
-                text = stringResource(R.string.sleep_log_hours, sleepMinutes(bedtime * 60, wake * 60) / 60.0),
+                text = stringResource(R.string.sleep_log_interval_hint),
+                style = MaterialTheme.typography.labelSmall,
+                color = LocalEqColors.current.secondaryText,
+            )
+            Text(
+                text = stringResource(R.string.sleep_log_hours, sleepMinutes(bedtime, wake) / 60.0),
                 style = MaterialTheme.typography.bodyMedium,
                 color = LocalEqColors.current.secondaryText,
+                modifier = Modifier.testTag("sleep_log_hours_preview"),
             )
             PrimaryPillButton(
                 text = stringResource(R.string.sleep_log_save),
@@ -166,29 +186,38 @@ private fun SleepLogSheet(
 }
 
 @Composable
-private fun HourStepper(
+private fun TimeStepper(
     label: String,
-    hour: Int,
+    minutes: Int,
     onChange: (Int) -> Unit,
+    testTag: String,
 ) {
     val colors = LocalEqColors.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.ink)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
-            StepCircle(EqIcons.Remove, { onChange((hour + 23) % 24) })
+            StepCircle(EqIcons.Remove, { onChange((minutes - STEP_MINUTES + MINUTES_PER_DAY) % MINUTES_PER_DAY) })
             Text(
-                stringResource(R.string.sleep_log_hour_fmt, hour),
+                stringResource(R.string.sleep_log_time_fmt, minutes / 60, minutes % 60),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = colors.ink,
             )
-            StepCircle(EqIcons.Add, { onChange((hour + 1) % 24) })
+            StepCircle(EqIcons.Add, { onChange((minutes + STEP_MINUTES) % MINUTES_PER_DAY) })
         }
     }
 }
+
+private fun snapToQuarterHour(minutes: Int): Int {
+    val normalized = ((minutes % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
+    return (((normalized + STEP_MINUTES / 2) / STEP_MINUTES) * STEP_MINUTES) % MINUTES_PER_DAY
+}
+
+private const val STEP_MINUTES = 15
+private const val MINUTES_PER_DAY = 24 * 60
 
 @Composable
 private fun StepCircle(
