@@ -81,57 +81,40 @@ jobs:
         run: |
           set -o pipefail
           python3 - <<'PY' > mirror.log 2>&1 || { cat mirror.log; tail -n 30 mirror.log | while IFS= read -r line; do echo "::error::${line}"; done; exit 1; }
-          import glob, hashlib, json, os, shutil, subprocess, sys, urllib.request, urllib.error
+          import glob, hashlib, json, os, re, shutil, subprocess, sys, urllib.error, urllib.request
 
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GH_TOKEN"]
           gradle = open("app/build.gradle.kts").read()
-          import re
           version_code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
           version_name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
           tag = f"v{version_name}"
-          expected_cert = "fe1ffb67b417529cd9db66dcbf622421b77eec66"
-
-          def fetch_json(url, headers=None):
-              req = urllib.request.Request(url, headers=headers or {"Accept": "application/json", "User-Agent": "equilux-ci"})
-              with urllib.request.urlopen(req, timeout=30) as r:
-                  return json.loads(r.read().decode())
-
-          manifest_url = f"https://equilux.suhesh.com.np/api/equilux/update?t={os.urandom(4).hex()}"
-          manifest = fetch_json(manifest_url)
-          if int(manifest.get("version_code", -1)) != version_code or manifest.get("version_name") != version_name:
-              print(
-                  "Skipping GitHub Release mirror: OTA server manifest is "
-                  f"v{manifest.get('version_name')} (code {manifest.get('version_code')}) "
-                  f"but this commit is v{version_name} (code {version_code}). "
-                  "Publish the signed APK + update.json to the OTA server first; the next CI run will publish the release."
-              )
+          staged = f"release-apk/equilux-{tag}.apk"
+          if not os.path.exists(staged):
+              print(f"Skipping GitHub Release mirror: {staged} is not present in this commit.")
               sys.exit(0)
-          apk_url = manifest["apk_url"]
-          if not apk_url.startswith("https://"):
-              print("OTA manifest apk_url must be https"); sys.exit(1)
           apk_name = f"equilux-{tag}.apk"
-          with urllib.request.urlopen(apk_url, timeout=180) as r, open(apk_name, "wb") as f:
-              shutil.copyfileobj(r, f)
+          shutil.copyfile(staged, apk_name)
           data = open(apk_name, "rb").read()
           sha = hashlib.sha256(data).hexdigest()
-          if len(data) != int(manifest["size_bytes"]) or sha.lower() != str(manifest["sha256"]).lower():
-              print("Downloaded APK does not match manifest size/sha256"); sys.exit(1)
-          apksigner = os.path.join(os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk"), "build-tools", "36.0.0", "apksigner")
+          expected_cert = "fe1ffb67b417529cd9db66dcbf622421b77eec66"
+          sdk = os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk")
+          apksigner = os.path.join(sdk, "build-tools", "36.0.0", "apksigner")
           if not os.path.exists(apksigner):
-              found = glob.glob(os.path.join(os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk"), "build-tools", "*", "apksigner"))
+              found = glob.glob(os.path.join(sdk, "build-tools", "*", "apksigner"))
               apksigner = sorted(found)[-1] if found else "apksigner"
           certs = subprocess.check_output([apksigner, "verify", "--print-certs", apk_name], text=True)
           cert_line = [line for line in certs.splitlines() if "SHA-1 digest" in line][0]
           cert = cert_line.split(":", 1)[1].replace(":", "").replace(" ", "").strip().lower()
           if cert != expected_cert:
-              print(f"APK signer SHA-1 {cert} does not match expected release key {expected_cert}"); sys.exit(1)
+              print(f"APK signer SHA-1 {cert} does not match expected release key {expected_cert}")
+              sys.exit(1)
 
           notes_path = f"docs/releases/{tag}.md"
           if os.path.exists(notes_path):
               notes = open(notes_path).read()
           else:
-              notes = f"# Equilux {tag}\n\n" + "\n".join(f"- {item}" for item in manifest.get("changelog", []))
+              notes = f"# Equilux {tag}\n\nSigned Android release."
           update = {
               "versionCode": version_code,
               "versionName": version_name,

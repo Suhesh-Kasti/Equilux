@@ -101,3 +101,6 @@ CI refuses to publish an unsigned/ephemeral-signed APK. Configure repository sec
 ## CI mirror pipeline (current)
 
 `.github/workflows/android-release.yml` never publishes an ephemeral-signed APK and never fails just because a signing secret is missing. On every push it builds debug+release verification APKs, reads `https://equilux.suhesh.com.np/api/equilux/update`, and if the manifest matches the app version it downloads the stable-signed Oracle APK, verifies size, SHA-256 and signer SHA-1 `FE:1F:FB:67:B4:17:52:9C:D9:DB:66:DC:BF:62:24:21:B7:7E:EC:66`, then creates/updates GitHub Release `v<versionName>` with `equilux-v<versionName>.apk` and `update.json`. If the Oracle manifest is not yet updated, the release step skips cleanly (success) until it is. Changelog source: `docs/releases/vX.Y.Z.md`.
+
+### Staged signed APK (current CI source)
+Cloudflare blocks GitHub Actions runner IPs on the public Oracle URL, so CI does not call it. Copy the locally signed release APK to `release-apk/equilux-v<versionName>.apk` before pushing. The workflow verifies its signer SHA-1 (`FE:1F:FB:67:B4:17:52:9C:D9:DB:66:DC:BF:62:24:21:B7:7E:EC:66`), then creates/updates GitHub Release `v<versionName>` with the APK and `update.json`. Without the staged file the release step skips with a notice and the workflow stays green.

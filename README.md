@@ -126,14 +126,15 @@ Caddy serves `~/equilux/downloads` at `/downloads/*` via `../downloads:/srv/down
    - Generate `update.json` with `versionCode`, `versionName`, `apkUrl` (`https://equilux.suhesh.com.np/downloads/equilux-vX.Y.Z-<sha8>.apk`), `sha256`, `sizeBytes`, `changelog` (contents of `docs/releases/vX.Y.Z.md`).
    - Copy the APK to `~/equilux/downloads/equilux-vX.Y.Z-<sha8>.apk` and `update.json` to `~/equilux/downloads/update.json`.
    - Update `APP_UPDATE_*` in `server/.env` (fallback) and restart PocketBase/Caddy.
-5. Commit and push to `master`.
+5. Stage the signed APK for the GitHub release: copy `app/build/outputs/apk/release/app-release.apk` to `release-apk/equilux-vX.Y.Z.apk`.
+6. Commit and push to `master`.
 
 The GitHub Actions workflow `.github/workflows/android-release.yml` then:
 
-- Builds debug + release verification APKs (workflow artifact `equilux-apk`).
-- Reads the OTA manifest; if it matches the app version, downloads the stable-signed APK, verifies size, SHA-256 and signer certificate SHA-1 (`FE:1F:...EC:66`), and creates/updates the GitHub Release `vX.Y.Z` with `equilux-vX.Y.Z.apk` and `update.json`.
-- If the Oracle manifest is not yet updated to this version, it exits successfully with a notice instead of failing, so no failure email is sent.
-- It never publishes the ephemeral CI-built APK, so Google Sign-In and OTA update signatures stay consistent.
+- Builds debug + release verification APKs (workflow artifact `equilux-apk`) with no signing secret required.
+- Publishes the committed `release-apk/equilux-vX.Y.Z.apk` only after verifying its signer certificate SHA-1 (`FE:1F:...EC:66`), then creates/updates the GitHub Release `vX.Y.Z` with `equilux-vX.Y.Z.apk` and `update.json` (SHA-256, size, GitHub download URL and `docs/releases/vX.Y.Z.md` changelog).
+- If `release-apk/equilux-vX.Y.Z.apk` is not present in the commit, it exits successfully with a notice instead of failing (no failure email).
+- Never publishes the ephemeral CI-built APK, so Google Sign-In and OTA update signatures stay consistent.
 
 Changelog location: `docs/releases/vX.Y.Z.md`.
 
@@ -188,7 +189,7 @@ docs/releases/       Per-version changelog files (source for GitHub Release note
 ## Troubleshooting
 
 - **Google sign-in says cancelled:** signing SHA-1/package is not registered in Google Cloud or the APK was signed by a different key. See Google Sign-In section above.
-- **CI build failed:** check Actions logs; the release publish step skips cleanly if the Oracle manifest is not updated yet. Real failures are compile/lint/test or signature/size verification errors.
+- **CI build failed:** check Actions logs; the release publish step skips cleanly if `release-apk/equilux-vX.Y.Z.apk` is missing. Real failures are compile/lint/test or signer certificate verification errors. GitHub Actions cannot fetch the Oracle URL directly because Cloudflare challenges datacenter IPs, so the signed APK is staged in `release-apk/` for CI.
 - **Steps show 0 after midnight:** fixed in 1.0.3; the day is now reactive at midnight and on app foreground. Health Connect must still have READ_STEPS granted.
 - **OTA dialog does not appear:** ensure a newer `version_code` is in `/api/equilux/update`; if you chose Remind me later for that version, open Settings > Software update and tap Check for updates.
 - **Camera/barcode or AI meal photo fails:** grant Camera and Photos in Settings > Privacy > Permissions.
