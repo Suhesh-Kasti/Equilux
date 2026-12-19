@@ -4,7 +4,7 @@
 
 Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.5
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.6
 
 ## Features
 
@@ -85,6 +85,7 @@ Open **Settings > AI provider** in the app. Current model presets (December 2026
 | Local AI (Ollama/LM Studio) | `http://127.0.0.1:11434/v1` or `http://<LAN-IP>:11434/v1` | `llama3.2` (editable) | loaded from your server |
 | DeepSeek/OpenRouter/custom | provider base URL | provider model | loaded from provider |
 
+- **Multiple API keys:** Settings > AI provider supports up to 12 saved keys with **+ Add key**; keys are masked, removable, tried in order, and automatically skipped for the rest of the day when exhausted. The daily request cap scales with the number of saved keys.
 - API keys are stored only in the Android Keystore-backed `SecretStore` and are never synced or included in exports. Local/LAN servers may leave the key blank.
 - Switching provider clears the previous provider's model list and resets to that provider's default; **Models** loads chat models only, filters provider mismatches and normalizes `models/` prefixes. **Test connection** reports the model being tested and clear URL/key/model errors. Confirm the estimates consent toggle before saving.
 - AI meal analysis returns a fixed JSON nutrition schema with one automatic repair retry; values are estimates and can be edited per item before saving.

@@ -735,4 +735,8 @@
     <string name="fuel_nutrients_title">Nutrients</string>
     <string name="fuel_fiber_total">Fiber %1$d g</string>
     <string name="fuel_micros_empty">Micronutrients appear when AI meal analysis returns them.</string>
+    <string name="fuel_ai_keys_title">Saved API keys (%1$d)</string>
+    <string name="fuel_ai_add_key">+ Add key</string>
+    <string name="fuel_ai_remove_key">Remove</string>
+    <string name="fuel_ai_keys_help">Keys are used in order. When one reaches its daily limit, Equilux switches to the next key automatically.</string>
 </resources>

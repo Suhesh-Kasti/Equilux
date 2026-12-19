@@ -1,3 +1,5 @@
+@file:Suppress("ReturnCount", "LoopWithTooManyJumpStatements", "TooGenericExceptionCaught")
+
 package com.equilux.app.feature.fuel
 
 import android.content.Context
@@ -92,11 +94,10 @@ data class AnalyzedTotals(
 )
 
 object AiController {
-    private const val KEY_NAME = "ai_api_key"
-
     private const val SYSTEM_PROMPT =
-        "You are Equilux's nutrition parser. Return only valid JSON nutrition data with item quantities, units, " +
-            "calories, protein, carbs, fat, fiber and micronutrients. No prose, no markdown, no emoji."
+        "You are Equilux's nutrition analyst. Inspect the meal photo and/or description carefully. " +
+            "Return ONLY one valid JSON object with no markdown. Identify every visible food and drink, " +
+            "including packaged products and drinks. Nutrition values are estimates."
 
     private const val RESPONSE_SCHEMA =
         "{\"meal_name\":\"string\",\"meal_type\":\"breakfast|lunch|dinner|snack\"," +
@@ -111,44 +112,41 @@ object AiController {
         context: Context,
         key: String,
     ) {
-        entry(context).secretStore().put(KEY_NAME, key.trim().toByteArray(Charsets.UTF_8))
+        AiKeyStore.addKey(context, key)
     }
 
-    suspend fun hasApiKey(context: Context): Boolean =
-        entry(context)
-            .secretStore()
-            .get(KEY_NAME)
-            ?.decodeToString()
-            ?.isNotBlank() == true
-
-    private suspend fun loadKey(
+    suspend fun addApiKey(
         context: Context,
-        baseUrl: String,
-        overrideKey: String? = null,
-    ): String? {
-        val stored = overrideKey?.trim()?.takeIf { it.isNotBlank() }
-            ?: entry(context)
-                .secretStore()
-                .get(KEY_NAME)
-                ?.decodeToString()
-                ?.trim()
-                ?.takeIf { it.isNotBlank() }
-        return stored ?: if (LlmValidator.isLocalEndpoint(baseUrl)) "" else null
+        key: String,
+    ): Boolean = AiKeyStore.addKey(context, key)
+
+    suspend fun removeApiKey(
+        context: Context,
+        index: Int,
+    ) {
+        AiKeyStore.removeKey(context, index)
     }
+
+    suspend fun listApiKeys(context: Context): List<String> = AiKeyStore.listKeys(context)
+
+    suspend fun hasApiKey(context: Context): Boolean = AiKeyStore.hasKeys(context)
 
     suspend fun testConnection(
         context: Context,
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<String> {
-        val key = loadKey(context, settings.baseUrl, overrideKey)
+        val keys = AiKeyStore.availableKeys(context, settings.baseUrl, overrideKey)
         val model = LlmValidator.normalizeModelId(settings.model)
-        return when {
-            key == null -> Result.failure(IllegalStateException("Add an API key first."))
-
-            model.isBlank() -> Result.failure(IllegalStateException("Add a model name first."))
-
-            else -> entry(context).llmHttpClient().chat(
+        val baseFailure = when {
+            keys.isEmpty() -> "No API keys available. Add a key in Settings > AI provider."
+            model.isBlank() -> "Add a model name first."
+            else -> null
+        }
+        if (baseFailure != null) return Result.failure(IllegalStateException(baseFailure))
+        var lastError: Throwable? = null
+        keys.forEachIndexed { index, key ->
+            val result = entry(context).llmHttpClient().chat(
                 protocol = settings.protocol,
                 baseUrl = settings.baseUrl,
                 apiKey = key,
@@ -157,7 +155,19 @@ object AiController {
                 userPrompt = "Reply with OK.",
                 maxTokens = 24,
             )
+            if (result.isSuccess) {
+                return Result.success("Connection works with $model (key ${index + 1} of ${keys.size})")
+            }
+            val error = result.exceptionOrNull()
+            lastError = error
+            val message = error?.message.orEmpty()
+            if (isKeyOrQuotaError(message)) {
+                AiKeyStore.markExhausted(context, key)
+            } else {
+                return result
+            }
         }
+        return Result.failure(lastError ?: IllegalStateException("Connection failed."))
     }
 
     suspend fun fetchModels(
@@ -165,9 +175,18 @@ object AiController {
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<List<String>> {
-        val key = loadKey(context, settings.baseUrl, overrideKey)
-            ?: return Result.failure(IllegalStateException("Add an API key first."))
-        return entry(context).llmHttpClient().fetchModels(settings.protocol, settings.baseUrl, key)
+        val keys = AiKeyStore.availableKeys(context, settings.baseUrl, overrideKey)
+        if (keys.isEmpty()) return Result.failure(IllegalStateException("Add an API key first."))
+        var lastError: Throwable? = null
+        for (key in keys) {
+            val result = entry(context).llmHttpClient().fetchModels(settings.protocol, settings.baseUrl, key)
+            if (result.isSuccess) return result
+            val error = result.exceptionOrNull()
+            lastError = error
+            if (!isKeyOrQuotaError(error?.message.orEmpty())) return result
+            AiKeyStore.markExhausted(context, key)
+        }
+        return Result.failure(lastError ?: IllegalStateException("Could not load models."))
     }
 
     suspend fun analyzeMeal(
@@ -178,42 +197,94 @@ object AiController {
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<AnalyzedMeal> {
-        val key = loadKey(context, settings.baseUrl, overrideKey)
         val snapshot = entry(context).wellnessRepository().snapshot.first()
         val today = LocalDate.now().toString()
         val used = if (snapshot.aiSettings.usedDate == today) snapshot.aiSettings.usedToday else 0
-        val capReached = used >= snapshot.aiSettings.dailyCap.coerceAtLeast(1)
+        val keys = AiKeyStore.availableKeys(context, settings.baseUrl, overrideKey)
+        val savedCount = if (overrideKey.isNullOrBlank()) AiKeyStore.savedKeyCount(context).coerceAtLeast(1) else 1
+        val cap = snapshot.aiSettings.dailyCap.coerceAtLeast(1) * savedCount
         val noInput = imageBytes == null && foodDescription.isBlank()
         val validation = when {
-            key == null -> "Add an API key in Settings first."
-            capReached -> "Daily AI request cap reached."
-            noInput -> "Add a food description or a photo first."
-            else -> null
-        }
-        return if (validation != null || key == null) {
-            Result.failure(IllegalStateException(validation ?: "AI unavailable"))
-        } else {
-            val prompt = buildMealPrompt(foodDescription, imageBytes != null)
-            val first = requestMealJson(context, settings, key, prompt, imageBytes, mimeType)
-            val firstMeal = first.getOrNull()?.let(::parseMealResponse)
-            if (firstMeal != null) {
-                Result.success(firstMeal)
-            } else {
-                val retry = if (first.isFailure) {
-                    first
-                } else {
-                    val repairPrompt = "$prompt Your previous answer was not valid JSON. " +
-                        "Return ONLY the required JSON object."
-                    requestMealJson(context, settings, key, repairPrompt, imageBytes, mimeType)
-                }
-                retry.getOrNull()?.let(::parseMealResponse)?.let { Result.success(it) }
-                    ?: Result.failure(
-                        retry.exceptionOrNull()
-                            ?: first.exceptionOrNull()
-                            ?: IllegalStateException("The AI response was not valid JSON. Please retry."),
-                    )
+            keys.isEmpty() -> {
+                "All API keys reached today's limit or none are saved. Add another key in Settings > AI provider."
+            }
+
+            used >= cap -> {
+                "Daily AI request cap reached ($used/$cap). Add another API key or raise the cap."
+            }
+
+            noInput -> {
+                "Add a food description or a photo first."
+            }
+
+            else -> {
+                null
             }
         }
+        if (validation != null) return Result.failure(IllegalStateException(validation))
+        val prompt = buildMealPrompt(foodDescription, imageBytes != null)
+        var lastError: Throwable? = null
+        for (key in keys) {
+            val attempt = analyzeWithKey(context, settings, key, prompt, imageBytes, mimeType)
+            if (attempt.isSuccess) return attempt
+            val error = attempt.exceptionOrNull()
+            lastError = error
+            if (error is PermanentAiException) return Result.failure(error)
+            if (isKeyOrQuotaError(error?.message.orEmpty())) {
+                AiKeyStore.markExhausted(context, key)
+            }
+        }
+        return Result.failure(
+            lastError ?: IllegalStateException("AI analysis failed on all API keys. Please try again."),
+        )
+    }
+
+    private class PermanentAiException(
+        message: String,
+    ) : Exception(message)
+
+    private suspend fun analyzeWithKey(
+        context: Context,
+        settings: AiSettings,
+        key: String,
+        prompt: String,
+        imageBytes: ByteArray?,
+        mimeType: String?,
+    ): Result<AnalyzedMeal> {
+        val client = entry(context).llmHttpClient()
+        val first = requestMealJson(client, settings, key, prompt, imageBytes, mimeType)
+        if (first.isFailure) {
+            val error = first.exceptionOrNull() ?: IllegalStateException("AI request failed")
+            val message = error.message.orEmpty()
+            return if (message.contains("404") || message.contains("Invalid AI endpoint") ||
+                message.contains("Add your API key and model")
+            ) {
+                Result.failure(PermanentAiException(message))
+            } else {
+                Result.failure(error)
+            }
+        }
+        val text = first.getOrElse { return Result.failure(it) }
+        val parsed = parseMealResponse(text)
+        if (parsed != null) return Result.success(parsed)
+        val repairPrompt = "$prompt IMPORTANT: previous answer was invalid JSON. Return ONLY the JSON object."
+        val repaired = requestMealJson(client, settings, key, repairPrompt, imageBytes, mimeType)
+        val repairedMeal = repaired.getOrNull()?.let(::parseMealResponse)
+        return if (repairedMeal != null) {
+            Result.success(repairedMeal)
+        } else {
+            Result.failure(
+                repaired.exceptionOrNull()
+                    ?: IllegalStateException("The AI response was not valid JSON."),
+            )
+        }
+    }
+
+    private fun isKeyOrQuotaError(message: String): Boolean {
+        val lower = message.lowercase()
+        return lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") ||
+            lower.contains("api key") || lower.contains("401") || lower.contains("403") ||
+            lower.contains("exhausted") || lower.contains("billing") || lower.contains("permission")
     }
 
     private fun buildMealPrompt(
@@ -221,15 +292,20 @@ object AiController {
         hasImage: Boolean,
     ): String =
         buildString {
-            append("Return ONLY JSON for this meal: ")
+            append("Analyze this meal and return ONLY one JSON object matching this schema: ")
             append(RESPONSE_SCHEMA)
-            append(" Quantities in metric units; nutrients are for each item's quantity. Insight: one short sentence. ")
-            if (foodDescription.isNotBlank()) append("Food: $foodDescription")
-            if (hasImage) append(" Identify the food in the photo.")
+            append(" Rules: every numeric value must be a JSON number, not a string. ")
+            append("Include every distinct food and drink; bottle, glass and side dishes are separate items. ")
+            append("For packaged food read the brand and product name if visible and estimate one package. ")
+            append("Quantities metric (g, ml, piece, slice, cup, tbsp, tsp); nutrients match quantity. ")
+            append("Micronutrient keys snake_case e.g. iron_mg, calcium_mg, sodium_mg, potassium_mg. ")
+            append("Insight: one short, kind, practical sentence. No markdown, no prose outside JSON. ")
+            if (foodDescription.isNotBlank()) append("User description: $foodDescription ")
+            if (hasImage) append("Use the attached photo as the primary source.")
         }
 
     private suspend fun requestMealJson(
-        context: Context,
+        client: LlmHttpClient,
         settings: AiSettings,
         key: String,
         prompt: String,
@@ -237,25 +313,32 @@ object AiController {
         mimeType: String?,
     ): Result<String> =
         try {
-            withTimeout(45_000) {
-                entry(context).llmHttpClient().chat(
+            withTimeout(90_000) {
+                client.chat(
                     protocol = settings.protocol,
                     baseUrl = settings.baseUrl,
                     apiKey = key,
-                    model = settings.model.ifBlank { "gemini-2.5-flash" },
+                    model = settings.model.ifBlank { "gemini-4-hydrogen" },
                     systemPrompt = SYSTEM_PROMPT,
                     userPrompt = prompt,
-                    maxTokens = 900,
+                    maxTokens = 1800,
                     imageBase64 = imageBytes?.let { Base64.encodeToString(it, Base64.NO_WRAP) },
                     imageMimeType = mimeType,
                 )
             }
         } catch (_: TimeoutCancellationException) {
-            Result.failure(IllegalStateException("AI took too long. Try a shorter description or retry."))
+            Result.failure(IllegalStateException("AI request timed out after 90 seconds."))
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            Result.failure(error)
         }
 
-    private fun parseMealResponse(text: String): AnalyzedMeal? =
-        if (text.isBlank()) null else LlmResponseParser.extractJson(text)?.let(::parseMealJson)
+    private fun parseMealResponse(text: String): AnalyzedMeal? {
+        if (text.isBlank()) return null
+        val json = LlmResponseParser.extractJson(text) ?: return null
+        return parseMealJson(json)
+    }
 
     suspend fun saveReviewedMeal(
         context: Context,
@@ -296,41 +379,102 @@ object AiController {
     }
 
     private fun parseMealJson(json: JsonObject): AnalyzedMeal? {
-        val itemsJson = json["items"]?.jsonArray.orEmpty()
-        val items = itemsJson.mapNotNull { element ->
-            val obj = element.jsonObject
-            val name = obj["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val quantity = obj["quantity"]?.jsonPrimitive?.doubleOrNull ?: 1.0
-            val unit = obj["unit"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "g"
+        val rawItems = json["items"]?.let { runCatching { it.jsonArray }.getOrNull() }
+            ?: json["foods"]?.let { runCatching { it.jsonArray }.getOrNull() }
+            ?: json["meal"]?.jsonObject?.get("items")?.let { runCatching { it.jsonArray }.getOrNull() }
+            ?: return null
+        val items = rawItems.mapNotNull { element ->
+            val obj = runCatching { element.jsonObject }.getOrNull() ?: return@mapNotNull null
+            val name = obj.text("name", "food", "item", "title")?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val quantity = obj.number("quantity", "amount", "weight_g", "grams") ?: 1.0
+            val unit = normalizeUnit(obj.text("unit", "unit_name") ?: "g")
             val micros = obj["micronutrients"]
-                ?.jsonObject
-                ?.mapNotNull { (key, value) ->
-                    value.jsonPrimitive.doubleOrNull?.let { key to it }
-                }?.toMap()
+                ?.let { runCatching { it.jsonObject }.getOrNull() }
+                ?.mapNotNull { (key, value) -> microDouble(value)?.let { key to it } }
+                ?.toMap()
                 .orEmpty()
             AnalyzedItem(
-                name = name.take(60),
+                name = name.take(80),
                 quantity = quantity.coerceAtLeast(0.0),
                 unit = unit,
-                kcal = obj["kcal"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                proteinG = obj["protein_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                carbsG = obj["carbs_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                fatG = obj["fat_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
-                fiberG = obj["fiber_g"]?.jsonPrimitive?.doubleOrNull ?: 0.0,
+                kcal = (obj.number("kcal", "calories", "calorie") ?: 0.0).coerceAtLeast(0.0),
+                proteinG = (obj.number("protein_g", "protein", "protein_grams") ?: 0.0).coerceAtLeast(0.0),
+                carbsG = (
+                    obj.number("carbs_g", "carbs", "carbohydrates_g", "carbohydrates", "carbs_grams")
+                        ?: 0.0
+                ).coerceAtLeast(0.0),
+                fatG = (obj.number("fat_g", "fat", "fats_g") ?: 0.0).coerceAtLeast(0.0),
+                fiberG = (obj.number("fiber_g", "fiber", "fibre_g") ?: 0.0).coerceAtLeast(0.0),
                 micronutrients = micros,
             )
         }
-        val title = json["meal_name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "Meal"
-        val mealType = json["meal_type"]
-            ?.jsonPrimitive
-            ?.contentOrNull
-            ?.takeIf { it in setOf("breakfast", "lunch", "dinner", "snack") } ?: defaultMealType()
-        val insight = json["insight"]
-            ?.jsonPrimitive
-            ?.contentOrNull
-            .orEmpty()
-            .take(240)
+        if (items.isEmpty()) return null
+        val root = json["meal"]?.let { runCatching { it.jsonObject }.getOrNull() } ?: json
+        val title = root.text("meal_name", "name", "title", "dish")?.takeIf { it.isNotBlank() } ?: "Meal"
+        val mealType = root
+            .text("meal_type", "type")
+            ?.lowercase()
+            ?.takeIf { it in setOf("breakfast", "lunch", "dinner", "snack") }
+            ?: defaultMealType()
+        val insight = root.text("insight", "note", "advice").orEmpty().take(260)
         return AnalyzedMeal(title = title.take(80), mealType = mealType, items = items, insight = insight)
+    }
+
+    private fun JsonObject.text(vararg keys: String): String? {
+        for (key in keys) {
+            val value = this[key] ?: continue
+            val primitive = runCatching { value.jsonPrimitive }.getOrNull() ?: continue
+            primitive.contentOrNull
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun JsonObject.number(vararg keys: String): Double? {
+        for (key in keys) {
+            val value = this[key] ?: continue
+            val primitive = runCatching { value.jsonPrimitive }.getOrNull() ?: continue
+            primitive.doubleOrNull?.let { return it }
+            val text = primitive.contentOrNull
+                ?.replace(",", "")
+                ?.trim()
+                .orEmpty()
+            Regex("-?\\d+(\\.\\d+)?")
+                .find(text)
+                ?.value
+                ?.toDoubleOrNull()
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun microDouble(value: kotlinx.serialization.json.JsonElement): Double? {
+        val primitive = runCatching { value.jsonPrimitive }.getOrNull()
+        if (primitive != null) {
+            primitive.doubleOrNull?.let { return it }
+            return primitive.contentOrNull?.let { text ->
+                Regex("-?\\d+(\\.\\d+)?").find(text.replace(",", ""))?.value?.toDoubleOrNull()
+            }
+        }
+        val obj = runCatching { value.jsonObject }.getOrNull() ?: return null
+        return obj.number("amount", "value", "mg", "g")
+    }
+
+    private fun normalizeUnit(unit: String): String {
+        val clean = unit.trim().lowercase()
+        return when (clean) {
+            "gm", "gram", "grams", "g" -> "g"
+            "ml", "milliliter", "milliliters", "millilitre", "millilitres" -> "ml"
+            "pc", "pcs", "piece", "pieces" -> "piece"
+            "slice", "slices" -> "slice"
+            "cup", "cups" -> "cup"
+            "tbsp", "tablespoon", "tablespoons" -> "tbsp"
+            "tsp", "teaspoon", "teaspoons" -> "tsp"
+            else -> clean.ifBlank { "g" }
+        }
     }
 
     private fun defaultMealType(): String =

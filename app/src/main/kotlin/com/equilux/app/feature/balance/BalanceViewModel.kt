@@ -21,11 +21,19 @@ import com.equilux.core.domain.wellness.sleepMinutes
 import com.equilux.core.domain.wellness.stepStreaks
 import com.equilux.core.domain.wellness.stickerForStreak
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 data class BalanceUiState(
@@ -39,6 +47,7 @@ data class BalanceUiState(
     val reaction: String = "calm",
 )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class BalanceViewModel
     @Inject
@@ -47,21 +56,37 @@ class BalanceViewModel
         stepDayRepository: StepDayRepository,
         wellnessRepository: WellnessRepository,
     ) : ViewModel() {
-        private val today = LocalDate.now()
+        private val currentDate = MutableStateFlow(LocalDate.now())
 
-        val uiState: StateFlow<BalanceUiState> =
-            combine(
-                profileRepository.observeProfile(),
-                stepDayRepository.observeDay(today.toString()),
-                stepDayRepository.observeDays(today.minusDays(6).toString(), today.toString()),
-                wellnessRepository.snapshot,
-            ) { profile, todayDay, weekDays, wellness ->
-                buildState(profile, todayDay, weekDays, wellness, today)
+        init {
+            viewModelScope.launch {
+                while (isActive) {
+                    val now = ZonedDateTime.now()
+                    val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                    delay(Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 500L)
+                    val today = LocalDate.now()
+                    if (today != currentDate.value) currentDate.value = today
+                }
+            }
+        }
+
+        private val stateFlow: StateFlow<BalanceUiState> = currentDate
+            .flatMapLatest { today ->
+                combine(
+                    profileRepository.observeProfile(),
+                    stepDayRepository.observeDay(today.toString()),
+                    stepDayRepository.observeDays(today.minusDays(6).toString(), today.toString()),
+                    wellnessRepository.snapshot,
+                ) { profile, todayDay, weekDays, wellness ->
+                    buildState(profile, todayDay, weekDays, wellness, today)
+                }
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = BalanceUiState(),
             )
+
+        val uiState: StateFlow<BalanceUiState> = stateFlow
 
         private fun buildState(
             profile: UserProfile?,

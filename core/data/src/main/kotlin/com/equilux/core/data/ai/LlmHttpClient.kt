@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -32,7 +33,7 @@ class LlmHttpClient {
         model: String,
         systemPrompt: String,
         userPrompt: String,
-        maxTokens: Int = 1500,
+        maxTokens: Int = 1800,
         imageBase64: String? = null,
         imageMimeType: String? = null,
     ): Result<String> =
@@ -44,6 +45,8 @@ class LlmHttpClient {
             if (cleanModel.isBlank() || (apiKey.isBlank() && !local)) {
                 return@withContext Result.failure(IllegalArgumentException("Add your API key and model"))
             }
+            val gemini = endpoint.chatUrl.contains("generativelanguage.googleapis.com") ||
+                cleanModel.contains("gemini", true)
             val body = if (endpoint.protocol == "anthropic") {
                 buildJsonObject {
                     put("model", cleanModel)
@@ -51,72 +54,87 @@ class LlmHttpClient {
                     put("system", LlmResponseParser.redact(systemPrompt))
                     put(
                         "messages",
-                        buildJsonArray {
-                            add(
-                                buildJsonObject {
-                                    put("role", "user")
-                                    put(
-                                        "content",
-                                        anthropicUserContent(userPrompt, imageBase64, imageMimeType),
-                                    )
-                                },
-                            )
-                        },
+                        buildJsonArray { add(userMessage(userPrompt, imageBase64, imageMimeType, "anthropic")) },
                     )
                 }
             } else {
-                buildJsonObject {
-                    put("model", cleanModel)
-                    put("temperature", 0.1)
-                    put("max_tokens", maxTokens)
-                    if (endpoint.chatUrl.contains("generativelanguage.googleapis.com") ||
-                        cleanModel.contains("gemini", true)
-                    ) {
-                        put("reasoning_effort", "none")
-                        put("thinking", buildJsonObject { put("type", "disabled") })
-                    }
-                    if (!endpoint.chatUrl.contains("generativelanguage.googleapis.com")) {
-                        put("response_format", buildJsonObject { put("type", "json_object") })
-                    }
-                    put(
-                        "messages",
-                        buildJsonArray {
-                            add(
-                                buildJsonObject {
-                                    put("role", "system")
-                                    put("content", LlmResponseParser.redact(systemPrompt))
-                                },
-                            )
-                            add(
-                                buildJsonObject {
-                                    put("role", "user")
-                                    put(
-                                        "content",
-                                        openAiUserContent(userPrompt, imageBase64, imageMimeType),
-                                    )
-                                },
-                            )
-                        },
-                    )
-                }
+                openAiBody(
+                    model = cleanModel,
+                    systemPrompt = systemPrompt,
+                    userPrompt = userPrompt,
+                    maxTokens = maxTokens,
+                    imageBase64 = imageBase64,
+                    imageMimeType = imageMimeType,
+                    responseFormat = !gemini,
+                    temperature = true,
+                    maxCompletion = false,
+                )
             }
-            var first = request(endpoint.chatUrl, endpoint.protocol, apiKey, body.toString())
-            var attempt = 0
-            while (first.isFailure && shouldRetry(first.exceptionOrNull()?.message.orEmpty()) && attempt < 2) {
-                delay(800L * (attempt + 1))
-                first = request(endpoint.chatUrl, endpoint.protocol, apiKey, body.toString())
-                attempt++
+            var result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, body)
+            if (result.isFailure && is400(result)) {
+                val minimal = JsonObject(body.filterKeys { it != "response_format" && it != "temperature" })
+                result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, minimal)
             }
-            val result = if (first.isFailure && first.exceptionOrNull()?.message?.contains("400") == true) {
-                request(endpoint.chatUrl, endpoint.protocol, apiKey, stripCompatFields(body).toString())
-            } else {
-                first
+            if (result.isFailure && is400(result) && body.containsKey("max_tokens")) {
+                val alt = JsonObject(
+                    body.filterKeys { it != "max_tokens" && it != "response_format" && it != "temperature" } +
+                        ("max_completion_tokens" to JsonPrimitive(maxTokens)),
+                )
+                result = requestWithRetry(endpoint.chatUrl, endpoint.protocol, apiKey, alt)
             }
             result.mapCatching { raw ->
                 val content = LlmResponseParser.stripEmoji(extractContent(endpoint.protocol, raw))
-                if (content.isBlank()) error("The AI returned an empty answer")
+                if (content.isBlank()) error(emptyResponseMessage(raw))
                 content
             }
+        }
+
+    private fun userMessage(
+        prompt: String,
+        imageBase64: String?,
+        imageMimeType: String?,
+        protocol: String,
+    ): JsonObject =
+        buildJsonObject {
+            put("role", "user")
+            put(
+                "content",
+                if (protocol == "anthropic") {
+                    anthropicUserContent(prompt, imageBase64, imageMimeType)
+                } else {
+                    openAiUserContent(prompt, imageBase64, imageMimeType)
+                },
+            )
+        }
+
+    private fun openAiBody(
+        model: String,
+        systemPrompt: String,
+        userPrompt: String,
+        maxTokens: Int,
+        imageBase64: String?,
+        imageMimeType: String?,
+        responseFormat: Boolean,
+        temperature: Boolean,
+        maxCompletion: Boolean,
+    ): JsonObject =
+        buildJsonObject {
+            put("model", model)
+            if (temperature) put("temperature", 0.1)
+            if (maxCompletion) put("max_completion_tokens", maxTokens) else put("max_tokens", maxTokens)
+            if (responseFormat) put("response_format", buildJsonObject { put("type", "json_object") })
+            put(
+                "messages",
+                buildJsonArray {
+                    add(
+                        buildJsonObject {
+                            put("role", "system")
+                            put("content", LlmResponseParser.redact(systemPrompt))
+                        },
+                    )
+                    add(userMessage(userPrompt, imageBase64, imageMimeType, "openai"))
+                },
+            )
         }
 
     suspend fun fetchModels(
@@ -136,22 +154,13 @@ class LlmHttpClient {
                     requestMethod = "GET"
                     connectTimeout = 15000
                     readTimeout = 25000
-                    if (apiKey.isNotBlank()) {
-                        if (endpoint.protocol == "anthropic") {
-                            setRequestProperty("x-api-key", apiKey)
-                            setRequestProperty("anthropic-version", "2023-06-01")
-                        } else {
-                            setRequestProperty("Authorization", "Bearer $apiKey")
-                        }
-                    } else if (endpoint.protocol == "anthropic") {
-                        setRequestProperty("anthropic-version", "2023-06-01")
-                    }
+                    applyAuth(this, endpoint.protocol, apiKey)
                 }
                 try {
                     val code = connection.responseCode
                     val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                     val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    if (code !in 200..299) error(friendlyHttpError(code))
+                    if (code !in 200..299) error(httpError(code, text))
                     if (text.length > 1_000_000) error("Response too large")
                     val root = json.parseToJsonElement(text).jsonObject
                     root["data"]
@@ -167,6 +176,23 @@ class LlmHttpClient {
                 }
             }
         }
+
+    private fun applyAuth(
+        connection: HttpURLConnection,
+        protocol: String,
+        apiKey: String,
+    ) {
+        if (apiKey.isBlank()) {
+            if (protocol == "anthropic") connection.setRequestProperty("anthropic-version", "2023-06-01")
+            return
+        }
+        if (protocol == "anthropic") {
+            connection.setRequestProperty("x-api-key", apiKey)
+            connection.setRequestProperty("anthropic-version", "2023-06-01")
+        } else {
+            connection.setRequestProperty("Authorization", "Bearer $apiKey")
+        }
+    }
 
     private fun isNonChatModel(id: String): Boolean {
         val lower = id.lowercase()
@@ -192,25 +218,52 @@ class LlmHttpClient {
         return blocked.any { lower.contains(it) }
     }
 
-    private fun friendlyHttpError(code: Int): String =
-        when (code) {
-            401, 403 -> "Check your API key in AI settings."
+    private fun httpError(
+        code: Int,
+        body: String,
+    ): String {
+        val detail = LlmResponseParser
+            .redact(body)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(240)
+        return when (code) {
+            401, 403 -> "API key rejected (HTTP $code). Check your API key in AI settings."
             404 -> "Model or endpoint not found (404). Tap Models and choose one, or check the base URL."
-            408 -> "AI request timed out. Please retry."
-            429 -> "AI rate limit reached. Wait a moment and try again."
-            in 500..599 -> "AI provider is busy right now (HTTP $code). Try again shortly."
-            else -> "HTTP $code"
+            408 -> "AI request timed out (408). Please retry."
+            429 -> "429 rate limit or daily quota reached. $detail"
+            in 500..599 -> "HTTP $code: AI provider is busy right now. Try again shortly."
+            else -> "HTTP $code: $detail"
         }
+    }
 
     private fun shouldRetry(message: String): Boolean =
-        message.contains("HTTP 408") || message.contains("HTTP 429") || message.contains("HTTP 5") ||
-            message.contains("busy right now") || message.contains("rate limit") || message.contains("timed out")
+        message.contains("HTTP 408") || message.contains("HTTP 5") || message.contains("busy right now") ||
+            message.contains("timed out", ignoreCase = true)
+
+    private fun is400(result: Result<String>): Boolean = result.exceptionOrNull()?.message?.contains("HTTP 400") == true
+
+    private suspend fun requestWithRetry(
+        url: String,
+        protocol: String,
+        apiKey: String,
+        body: JsonObject,
+    ): Result<String> {
+        var result = request(url, protocol, apiKey, body.toString())
+        var attempt = 0
+        while (result.isFailure && shouldRetry(result.exceptionOrNull()?.message.orEmpty()) && attempt < 2) {
+            delay(900L * (attempt + 1))
+            result = request(url, protocol, apiKey, body.toString())
+            attempt++
+        }
+        return result
+    }
 
     private fun openAiUserContent(
         prompt: String,
         imageBase64: String?,
         imageMimeType: String?,
-    ): kotlinx.serialization.json.JsonElement {
+    ): JsonElement {
         if (imageBase64.isNullOrBlank()) return JsonPrimitive(LlmResponseParser.redact(prompt))
         val mime = imageMimeType ?: "image/jpeg"
         return buildJsonArray {
@@ -233,7 +286,7 @@ class LlmHttpClient {
         prompt: String,
         imageBase64: String?,
         imageMimeType: String?,
-    ): kotlinx.serialization.json.JsonElement {
+    ): JsonElement {
         if (imageBase64.isNullOrBlank()) return JsonPrimitive(LlmResponseParser.redact(prompt))
         return buildJsonArray {
             add(
@@ -258,14 +311,6 @@ class LlmHttpClient {
         }
     }
 
-    private fun stripCompatFields(body: JsonObject): JsonObject =
-        JsonObject(
-            body.filterKeys {
-                it != "response_format" && it != "temperature" && it != "reasoning_effort" &&
-                    it != "thinking"
-            },
-        )
-
     private fun request(
         url: String,
         protocol: String,
@@ -276,26 +321,17 @@ class LlmHttpClient {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 20000
-                readTimeout = 60000
+                readTimeout = 90000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                if (apiKey.isNotBlank()) {
-                    if (protocol == "anthropic") {
-                        setRequestProperty("x-api-key", apiKey)
-                        setRequestProperty("anthropic-version", "2023-06-01")
-                    } else {
-                        setRequestProperty("Authorization", "Bearer $apiKey")
-                    }
-                } else if (protocol == "anthropic") {
-                    setRequestProperty("anthropic-version", "2023-06-01")
-                }
+                applyAuth(this, protocol, apiKey)
             }
             try {
                 connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code !in 200..299) error(friendlyHttpError(code))
+                if (code !in 200..299) error(httpError(code, text))
                 if (text.length > 1_000_000) error("Response too large")
                 text
             } finally {
@@ -308,8 +344,8 @@ class LlmHttpClient {
         raw: String,
     ): String {
         val root = json.parseToJsonElement(raw).jsonObject
-        return if (protocol == "anthropic") {
-            root["content"]
+        if (protocol == "anthropic") {
+            return root["content"]
                 ?.jsonArray
                 ?.mapNotNull { block ->
                     val obj = block.jsonObject
@@ -320,17 +356,50 @@ class LlmHttpClient {
                     }
                 }.orEmpty()
                 .joinToString("")
-        } else {
-            root["choices"]
+        }
+        val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+        val content = choice?.get("message")?.jsonObject?.get("content")
+        return when (content) {
+            is JsonPrimitive -> {
+                content.contentOrNull.orEmpty()
+            }
+
+            is JsonArray -> {
+                content.joinToString("") { part ->
+                    when (part) {
+                        is JsonPrimitive -> part.contentOrNull.orEmpty()
+                        is JsonObject -> part["text"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        else -> ""
+                    }
+                }
+            }
+
+            else -> {
+                choice
+                    ?.get("text")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    .orEmpty()
+            }
+        }
+    }
+
+    private fun emptyResponseMessage(raw: String): String {
+        val finish = runCatching {
+            json
+                .parseToJsonElement(raw)
+                .jsonObject["choices"]
                 ?.jsonArray
                 ?.firstOrNull()
                 ?.jsonObject
-                ?.get("message")
-                ?.jsonObject
-                ?.get("content")
+                ?.get("finish_reason")
                 ?.jsonPrimitive
                 ?.contentOrNull
-                .orEmpty()
+        }.getOrNull()
+        return if (finish == "length") {
+            "The AI response was cut off. Please try again."
+        } else {
+            "The AI returned an empty answer. Check the model name and try again."
         }
     }
 }

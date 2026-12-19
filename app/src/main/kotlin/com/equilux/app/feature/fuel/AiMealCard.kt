@@ -1,9 +1,11 @@
 package com.equilux.app.feature.fuel
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,6 +50,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.scale
+import androidx.exifinterface.media.ExifInterface
 import com.equilux.app.R
 import com.equilux.core.design.components.EqIcon
 import com.equilux.core.design.components.PillChip
@@ -61,6 +64,7 @@ import com.equilux.core.domain.wellness.WellnessSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -521,7 +525,11 @@ private fun friendlyError(message: String): String =
         }
 
         message.contains("timed out", ignoreCase = true) || message.contains("took too long") -> {
-            "AI took too long. Try a shorter description or retry."
+            "AI timed out on every available key. Check your connection or add another API key in Settings."
+        }
+
+        message.contains("404") || message.contains("endpoint not found") -> {
+            "The selected model or endpoint was not found. Open Settings > AI provider and tap Models."
         }
 
         message.isBlank() -> {
@@ -542,14 +550,14 @@ private fun formatQuantity(value: Double): String =
 
 private fun downscaleJpeg(bitmap: Bitmap): ByteArray {
     val maxDim = maxOf(bitmap.width, bitmap.height)
-    val scaled = if (maxDim > 640) {
-        val scale = 640f / maxDim
-        bitmap.scale((bitmap.width * scale).toInt(), (bitmap.height * scale).toInt())
+    val scaled = if (maxDim > 1024) {
+        val scale = 1024f / maxDim
+        bitmap.scale((bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1))
     } else {
         bitmap
     }
     val stream = ByteArrayOutputStream()
-    scaled.compress(Bitmap.CompressFormat.JPEG, 78, stream)
+    scaled.compress(Bitmap.CompressFormat.JPEG, 82, stream)
     return stream.toByteArray()
 }
 
@@ -558,12 +566,35 @@ private fun downscaleJpegBytes(bytes: ByteArray): ByteArray? {
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-        while (bounds.outWidth / sample > 1536 || bounds.outHeight / sample > 1536) sample *= 2
+        while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
     }
     val decoded = if (bounds.outWidth > 0 && bounds.outHeight > 0) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
     } else {
         null
     }
-    return decoded?.let { downscaleJpeg(it) }
+    val oriented = decoded?.let { applyExifOrientation(it, bytes) }
+    return oriented?.let { downscaleJpeg(it) }
+}
+
+private fun applyExifOrientation(
+    bitmap: Bitmap,
+    bytes: ByteArray,
+): Bitmap {
+    val orientation = runCatching {
+        ExifInterface(ByteArrayInputStream(bytes))
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+    val matrix = Matrix()
+    when (orientation) {
+        ExifInterface.ORIENTATION_ROTATE_90, ExifInterface.ORIENTATION_TRANSPOSE -> matrix.postRotate(90f)
+        ExifInterface.ORIENTATION_ROTATE_180, ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postRotate(180f)
+        ExifInterface.ORIENTATION_ROTATE_270, ExifInterface.ORIENTATION_TRANSVERSE -> matrix.postRotate(270f)
+        ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+    }
+    return if (matrix.isIdentity) {
+        bitmap
+    } else {
+        Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+    }
 }

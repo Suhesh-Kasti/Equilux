@@ -31,3 +31,8 @@ dist/
 # Staged signed release APKs for CI publishing
 !release-apk/
 !release-apk/*.apk
+
+# Local AI test images (contain EXIF/GPS; never commit)
+test*.jpeg
+test*.jpg
+test*.png

@@ -116,9 +116,15 @@ private fun AiSettingsSheet(
     var consent by rememberSaveable { mutableStateOf(initial.consentAccepted) }
     var models by remember { mutableStateOf<List<String>>(emptyList()) }
     var loadingModels by remember { mutableStateOf(false) }
+    var keys by remember { mutableStateOf<List<String>>(emptyList()) }
     val colors = LocalEqColors.current
     LaunchedEffect(Unit) {
-        if (AiController.hasApiKey(context)) status = "Key saved securely"
+        keys = AiController.listApiKeys(context)
+        status = when {
+            keys.isNotEmpty() -> "${keys.size} API key(s) saved securely"
+            preset == "local" -> "Local AI needs no API key"
+            else -> "Add an API key to start"
+        }
     }
     val suggested = remember(preset) { suggestedModels(preset) }
     val current = initial.copy(
@@ -175,6 +181,33 @@ private fun AiSettingsSheet(
                 capText = capText,
                 onCapText = { capText = it.filter(Char::isDigit).take(3) },
             )
+            AiKeysSection(
+                keys = keys,
+                newKeyPresent = apiKey.isNotBlank(),
+                onAdd = {
+                    if (apiKey.isBlank()) {
+                        status = "Paste an API key above, then tap + Add key."
+                    } else {
+                        scope.launch {
+                            val added = AiController.addApiKey(context, apiKey)
+                            if (added) {
+                                apiKey = ""
+                                keys = AiController.listApiKeys(context)
+                                status = "${keys.size} API key(s) saved securely"
+                            } else {
+                                status = "Could not add key (duplicate or limit of 12 reached)."
+                            }
+                        }
+                    }
+                },
+                onRemove = { index ->
+                    scope.launch {
+                        AiController.removeApiKey(context, index)
+                        keys = AiController.listApiKeys(context)
+                        status = "API key removed"
+                    }
+                },
+            )
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
             }
@@ -193,33 +226,78 @@ private fun AiSettingsSheet(
                 preferredModels = suggested,
                 onStatusChange = { status = it },
             )
-            PrimaryPillButton(
-                text = stringResource(R.string.fuel_ai_save),
-                onClick = {
-                    val allowedLocal = LlmValidator.isLocalEndpoint(baseUrl)
-                    val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal)
-                    if (endpoint.isFailure) {
-                        status = endpoint.exceptionOrNull()?.message ?: "Invalid AI settings"
-                    } else if (!consent) {
-                        status = "Confirm that nutrition values are estimates first."
-                    } else {
-                        val next = current.copy(protocol = endpoint.getOrThrow().protocol, consentAccepted = true)
-                        if (apiKey.isNotBlank()) {
-                            val keyToSave = apiKey
-                            scope.launch {
-                                AiController.saveApiKey(context, keyToSave)
-                                apiKey = ""
-                                onSave(next)
-                            }
-                        } else {
-                            onSave(next)
-                        }
-                    }
+            AiSaveButton(
+                protocol = protocol,
+                baseUrl = baseUrl,
+                preset = preset,
+                consent = consent,
+                savedCount = keys.size,
+                newKey = apiKey,
+                current = current,
+                onStatusChange = { status = it },
+                onKeySaved = {
+                    keys = it
+                    apiKey = ""
                 },
-                modifier = Modifier.fillMaxWidth().testTag("fuel_ai_save"),
+                onSave = onSave,
+                addKey = { key -> AiController.addApiKey(context, key) },
+                listKeys = { AiController.listApiKeys(context) },
             )
         }
     }
+}
+
+@Composable
+private fun AiSaveButton(
+    protocol: String,
+    baseUrl: String,
+    preset: String,
+    consent: Boolean,
+    savedCount: Int,
+    newKey: String,
+    current: AiSettings,
+    onStatusChange: (String) -> Unit,
+    onKeySaved: (List<String>) -> Unit,
+    onSave: (AiSettings) -> Unit,
+    addKey: suspend (String) -> Boolean,
+    listKeys: suspend () -> List<String>,
+) {
+    val scope = rememberCoroutineScope()
+    PrimaryPillButton(
+        text = stringResource(R.string.fuel_ai_save),
+        onClick = {
+            val allowedLocal = LlmValidator.isLocalEndpoint(baseUrl)
+            val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal)
+            when {
+                endpoint.isFailure -> {
+                    onStatusChange(endpoint.exceptionOrNull()?.message ?: "Invalid AI settings")
+                }
+
+                !consent -> {
+                    onStatusChange("Confirm that nutrition values are estimates first.")
+                }
+
+                preset != "local" && savedCount == 0 && newKey.isBlank() -> {
+                    onStatusChange("Add at least one API key first.")
+                }
+
+                else -> {
+                    val next = current.copy(protocol = endpoint.getOrThrow().protocol, consentAccepted = true)
+                    if (newKey.isNotBlank()) {
+                        val keyToSave = newKey
+                        scope.launch {
+                            addKey(keyToSave)
+                            onKeySaved(listKeys())
+                            onSave(next)
+                        }
+                    } else {
+                        onSave(next)
+                    }
+                }
+            }
+        },
+        modifier = Modifier.fillMaxWidth().testTag("fuel_ai_save"),
+    )
 }
 
 @Composable
@@ -268,6 +346,55 @@ private fun AiEndpointFields(
         modifier = Modifier.fillMaxWidth(),
         shape = shape,
     )
+}
+
+@Composable
+private fun AiKeysSection(
+    keys: List<String>,
+    newKeyPresent: Boolean,
+    onAdd: () -> Unit,
+    onRemove: (Int) -> Unit,
+) {
+    val colors = LocalEqColors.current
+    if (keys.isNotEmpty()) {
+        Text(
+            text = stringResource(R.string.fuel_ai_keys_title, keys.size),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.secondaryText,
+        )
+        keys.forEachIndexed { index, key ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+            ) {
+                Text(
+                    text = "Key ${index + 1}  ${AiKeyStore.masked(key)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f).testTag("fuel_ai_key_$index"),
+                )
+                PillChip(
+                    text = stringResource(R.string.fuel_ai_remove_key),
+                    onClick = { onRemove(index) },
+                    modifier = Modifier.testTag("fuel_ai_key_remove_$index"),
+                )
+            }
+        }
+    }
+    PillChip(
+        text = stringResource(R.string.fuel_ai_add_key),
+        selected = newKeyPresent,
+        onClick = onAdd,
+        modifier = Modifier.testTag("fuel_ai_add_key"),
+    )
+    if (keys.size > 1) {
+        Text(
+            text = stringResource(R.string.fuel_ai_keys_help),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.secondaryText,
+        )
+    }
 }
 
 @Composable

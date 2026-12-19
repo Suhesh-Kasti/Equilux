@@ -238,7 +238,7 @@ fun buildWeeklyRecap(
     val totalSteps = weekDays.sumOf { it.steps }
     val meals = wellness.meals.filter { it.localDate in start..end }
     val mealsByDay = meals.groupBy { it.localDate }
-    val sleep = wellness.sleep.filter { it.localDate in start..end }
+    val sleep = wellness.sleep.filter { it.localDate in start..end }.distinctBy { it.localDate }
     val water = wellness.waterByDate.filterKeys { it in start..end }
     val avgSleep = if (sleep.isEmpty()) {
         0.0
