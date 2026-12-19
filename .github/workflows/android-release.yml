@@ -79,7 +79,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          python3 - <<'PY'
+          set -o pipefail
+          python3 - <<'PY' > mirror.log 2>&1 || { cat mirror.log; tail -n 30 mirror.log | while IFS= read -r line; do echo "::error::${line}"; done; exit 1; }
           import glob, hashlib, json, os, shutil, subprocess, sys, urllib.request, urllib.error
 
           repo = os.environ["GITHUB_REPOSITORY"]
@@ -176,3 +177,4 @@ jobs:
                   print("Asset upload failed", name, code, body); sys.exit(1)
               print("Published", name, "->", body.get("browser_download_url"))
           PY
+          cat mirror.log
