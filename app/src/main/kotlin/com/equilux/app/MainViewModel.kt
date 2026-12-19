@@ -17,13 +17,20 @@ import com.equilux.core.domain.wellness.WellnessRepository
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Duration
 import java.time.LocalDate
+import java.time.ZonedDateTime
 import javax.inject.Inject
 
 data class MainUiState(
@@ -38,6 +45,13 @@ data class MainUiState(
     val wellness: WellnessSnapshot = WellnessSnapshot(),
 )
 
+private data class StepState(
+    val today: LocalDate,
+    val stepDay: StepDay?,
+    val monthDays: List<StepDay>,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MainViewModel
     @Inject
@@ -49,26 +63,54 @@ class MainViewModel
         private val wellnessRepository: WellnessRepository,
         @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
-        private val today = LocalDate.now()
+        private val currentDate = MutableStateFlow(LocalDate.now())
+
+        private val stepState: Flow<StepState> = currentDate.flatMapLatest { today ->
+            combine(
+                stepDayRepository.observeDay(today.toString()),
+                stepDayRepository.observeDays(today.withDayOfMonth(1).toString(), today.toString()),
+            ) { stepDay, monthDays -> StepState(today, stepDay, monthDays) }
+        }
 
         private val baseState: Flow<MainUiState> = combine(
             themeSettingsRepository.settings,
             profileRepository.observeProfile(),
             todayLayoutRepository.layout,
-            stepDayRepository.observeDay(today.toString()),
-            stepDayRepository.observeDays(today.withDayOfMonth(1).toString(), today.toString()),
-        ) { settings, profile, layout, stepDay, monthDays ->
-            val weekStart = today.minusDays(6).toString()
+            stepState,
+        ) { settings, profile, layout, steps ->
+            val weekStart = steps.today.minusDays(6).toString()
             MainUiState(
                 settings = settings,
                 loaded = true,
                 profile = profile,
                 todayLayout = layout,
-                todaySteps = stepDay?.steps,
-                stepStreak = computeStreak(monthDays, today, profile?.stepGoal ?: 8000),
-                weekSteps = monthDays.filter { it.localDate >= weekStart },
-                monthSteps = monthDays,
+                todaySteps = steps.stepDay?.steps,
+                stepStreak = computeStreak(steps.monthDays, steps.today, profile?.stepGoal ?: 8000),
+                weekSteps = steps.monthDays.filter { it.localDate >= weekStart },
+                monthSteps = steps.monthDays,
             )
+        }
+
+        init {
+            viewModelScope.launch {
+                while (isActive) {
+                    val now = ZonedDateTime.now()
+                    val nextMidnight = now.toLocalDate().plusDays(1).atStartOfDay(now.zone)
+                    val waitMs = Duration.between(now, nextMidnight).toMillis().coerceAtLeast(1_000L) + 500L
+                    delay(waitMs)
+                    refreshDate()
+                }
+            }
+        }
+
+        fun refreshDate() {
+            val today = LocalDate.now()
+            if (today == currentDate.value) return
+            currentDate.value = today
+            viewModelScope.launch {
+                runCatching { LivePillManager.refresh(appContext) }
+                runCatching { WidgetUpdater.refresh(appContext) }
+            }
         }
 
         val uiState: StateFlow<MainUiState> = combine(

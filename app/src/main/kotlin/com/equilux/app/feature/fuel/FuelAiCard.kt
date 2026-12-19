@@ -1,10 +1,12 @@
 package com.equilux.app.feature.fuel
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -110,6 +112,9 @@ private fun AiSettingsSheet(
     var preset by rememberSaveable { mutableStateOf(presetFor(initial)) }
     var status by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var consent by rememberSaveable { mutableStateOf(initial.consentAccepted) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingModels by remember { mutableStateOf(false) }
     val colors = LocalEqColors.current
     LaunchedEffect(Unit) {
         if (AiController.hasApiKey(context)) status = "Key saved securely"
@@ -139,81 +144,40 @@ private fun AiSettingsSheet(
                     color = colors.secondaryText,
                 )
             }
-            OutlinedTextField(value = baseUrl, onValueChange = {
-                baseUrl = it
-            }, label = {
-                Text(stringResource(R.string.fuel_ai_url))
-            }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp))
-            OutlinedTextField(value = model, onValueChange = {
-                model = it
-            }, label = {
-                Text(stringResource(R.string.fuel_ai_model))
-            }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp))
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = {
-                    apiKey = it
-                },
-                label = {
-                    Text(stringResource(R.string.fuel_ai_api_key))
-                },
-                placeholder = {
-                    Text(stringResource(R.string.fuel_ai_api_key_hint))
-                },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag(
-                        "fuel_ai_key",
-                    ),
-                shape = RoundedCornerShape(18.dp),
+            AiConsentModelsSection(
+                consent = consent,
+                onConsentChange = { consent = !consent },
+                models = models,
+                selectedModel = model,
+                onSelectModel = { model = it },
             )
-            OutlinedTextField(value = capText, onValueChange = {
-                capText = it.filter(Char::isDigit).take(3)
-            }, label = {
-                Text(stringResource(R.string.fuel_ai_cap))
-            }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp))
+            AiEndpointFields(
+                baseUrl = baseUrl,
+                onBaseUrl = { baseUrl = it },
+                model = model,
+                onModel = { model = it },
+                apiKey = apiKey,
+                onApiKey = { apiKey = it },
+                capText = capText,
+                onCapText = { capText = it.filter(Char::isDigit).take(3) },
+            )
             if (status.isNotBlank()) {
                 Text(status, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
-                PillChip(
-                    text = stringResource(if (busy) R.string.fuel_ai_testing else R.string.fuel_ai_test),
-                    onClick = {
-                        if (!busy) {
-                            busy = true
-                            status = ""
-                            scope.launch {
-                                val allowedLocal =
-                                    baseUrl.startsWith("http://localhost") || baseUrl.startsWith("http://127.0.0.1")
-                                val valid = LlmValidator
-                                    .validateEndpoint(
-                                        protocol,
-                                        baseUrl,
-                                        allowInsecureLocal = allowedLocal,
-                                    ).isSuccess
-                                val result = if (!valid) {
-                                    Result.failure(IllegalArgumentException("Invalid URL"))
-                                } else {
-                                    AiController.testConnection(context, current, apiKey.ifBlank { null })
-                                }
-                                status =
-                                    if (result.isSuccess) {
-                                        "Connection works"
-                                    } else {
-                                        (
-                                            result.exceptionOrNull()?.message
-                                                ?: "Connection failed"
-                                        )
-                                    }
-                                busy = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.testTag("fuel_ai_test"),
-                )
-            }
+            AiConnectionActions(
+                protocol = protocol,
+                baseUrl = baseUrl,
+                current = current,
+                apiKey = apiKey,
+                busy = busy,
+                onBusyChange = { busy = it },
+                loadingModels = loadingModels,
+                onLoadingModelsChange = { loadingModels = it },
+                model = model,
+                onModelChange = { model = it },
+                onModelsLoaded = { models = it },
+                onStatusChange = { status = it },
+            )
             PrimaryPillButton(
                 text = stringResource(R.string.fuel_ai_save),
                 onClick = {
@@ -221,8 +185,10 @@ private fun AiSettingsSheet(
                     val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal)
                     if (endpoint.isFailure) {
                         status = endpoint.exceptionOrNull()?.message ?: "Invalid AI settings"
+                    } else if (!consent) {
+                        status = "Confirm that nutrition values are estimates first."
                     } else {
-                        val next = current.copy(protocol = endpoint.getOrThrow().protocol)
+                        val next = current.copy(protocol = endpoint.getOrThrow().protocol, consentAccepted = true)
                         if (apiKey.isNotBlank()) {
                             val keyToSave = apiKey
                             scope.launch {
@@ -242,6 +208,158 @@ private fun AiSettingsSheet(
 }
 
 @Composable
+private fun AiEndpointFields(
+    baseUrl: String,
+    onBaseUrl: (String) -> Unit,
+    model: String,
+    onModel: (String) -> Unit,
+    apiKey: String,
+    onApiKey: (String) -> Unit,
+    capText: String,
+    onCapText: (String) -> Unit,
+) {
+    val shape = RoundedCornerShape(18.dp)
+    OutlinedTextField(
+        value = baseUrl,
+        onValueChange = onBaseUrl,
+        label = { Text(stringResource(R.string.fuel_ai_url)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+    )
+    OutlinedTextField(
+        value = model,
+        onValueChange = onModel,
+        label = { Text(stringResource(R.string.fuel_ai_model)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+    )
+    OutlinedTextField(
+        value = apiKey,
+        onValueChange = onApiKey,
+        label = { Text(stringResource(R.string.fuel_ai_api_key)) },
+        placeholder = { Text(stringResource(R.string.fuel_ai_api_key_hint)) },
+        singleLine = true,
+        visualTransformation = PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth().testTag("fuel_ai_key"),
+        shape = shape,
+    )
+    OutlinedTextField(
+        value = capText,
+        onValueChange = onCapText,
+        label = { Text(stringResource(R.string.fuel_ai_cap)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+    )
+}
+
+@Composable
+private fun AiConsentModelsSection(
+    consent: Boolean,
+    onConsentChange: () -> Unit,
+    models: List<String>,
+    selectedModel: String,
+    onSelectModel: (String) -> Unit,
+) {
+    PillChip(
+        text = stringResource(R.string.fuel_ai_consent),
+        selected = consent,
+        onClick = onConsentChange,
+        modifier = Modifier.testTag("fuel_ai_consent"),
+    )
+    if (models.isNotEmpty()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+        ) {
+            models.take(12).forEach { option ->
+                PillChip(text = option, selected = selectedModel == option, onClick = { onSelectModel(option) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiConnectionActions(
+    protocol: String,
+    baseUrl: String,
+    current: AiSettings,
+    apiKey: String,
+    busy: Boolean,
+    onBusyChange: (Boolean) -> Unit,
+    loadingModels: Boolean,
+    onLoadingModelsChange: (Boolean) -> Unit,
+    model: String,
+    onModelChange: (String) -> Unit,
+    onModelsLoaded: (List<String>) -> Unit,
+    onStatusChange: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun validEndpoint(): Boolean {
+        val allowedLocal = baseUrl.startsWith("http://localhost") || baseUrl.startsWith("http://127.0.0.1")
+        return LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal).isSuccess
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
+        PillChip(
+            text = stringResource(if (loadingModels) R.string.fuel_ai_loading_models else R.string.fuel_ai_load_models),
+            onClick = {
+                if (!loadingModels) {
+                    onLoadingModelsChange(true)
+                    onStatusChange("")
+                    scope.launch {
+                        val result = if (!validEndpoint()) {
+                            Result.failure(IllegalArgumentException("Invalid URL"))
+                        } else {
+                            AiController.fetchModels(context, current, apiKey.ifBlank { null })
+                        }
+                        val list = result.getOrNull().orEmpty()
+                        if (list.isEmpty()) {
+                            onStatusChange(result.exceptionOrNull()?.message ?: "No models returned")
+                        } else {
+                            onModelsLoaded(list)
+                            if (model.isBlank()) onModelChange(list.first())
+                            onStatusChange("${list.size} models found")
+                        }
+                        onLoadingModelsChange(false)
+                    }
+                }
+            },
+            modifier = Modifier.testTag("fuel_ai_models"),
+        )
+        PillChip(
+            text = stringResource(if (busy) R.string.fuel_ai_testing else R.string.fuel_ai_test),
+            onClick = {
+                if (!busy) {
+                    onBusyChange(true)
+                    onStatusChange("")
+                    scope.launch {
+                        val result = if (!validEndpoint()) {
+                            Result.failure(IllegalArgumentException("Invalid URL"))
+                        } else {
+                            AiController.testConnection(context, current, apiKey.ifBlank { null })
+                        }
+                        onStatusChange(
+                            if (result.isSuccess) {
+                                "Connection works"
+                            } else {
+                                result.exceptionOrNull()?.message
+                                    ?: "Connection failed"
+                            },
+                        )
+                        onBusyChange(false)
+                    }
+                }
+            },
+            modifier = Modifier.testTag("fuel_ai_test"),
+        )
+    }
+}
+
+@Composable
 private fun ProviderPresets(
     selected: String,
     onSelect: (String) -> Unit,
@@ -254,13 +372,9 @@ private fun ProviderPresets(
             onSelect("openai")
         }, modifier = Modifier.testTag("fuel_ai_preset_openai"))
         PillChip(
-            text = stringResource(
-                R.string.fuel_ai_preset_anthropic,
-            ),
+            text = stringResource(R.string.fuel_ai_preset_anthropic),
             selected = selected == "anthropic",
-            onClick = {
-                onSelect("anthropic")
-            },
+            onClick = { onSelect("anthropic") },
             modifier = Modifier.testTag("fuel_ai_preset_anthropic"),
         )
     }

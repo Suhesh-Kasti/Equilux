@@ -97,3 +97,7 @@ If GitHub is unreachable from the server, the hook falls back to the `APP_UPDATE
 ### Required signing secrets
 
 CI refuses to publish an unsigned/ephemeral-signed APK. Configure repository secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Register the same keystore SHA-1 in Google Cloud for the Android OAuth client `com.equilux.app` (see `docs/auth-google.md` section 6) so Google Sign-In and OTA updates work on every release.
+
+## CI mirror pipeline (current)
+
+`.github/workflows/android-release.yml` never publishes an ephemeral-signed APK and never fails just because a signing secret is missing. On every push it builds debug+release verification APKs, reads `https://equilux.suhesh.com.np/api/equilux/update`, and if the manifest matches the app version it downloads the stable-signed Oracle APK, verifies size, SHA-256 and signer SHA-1 `FE:1F:FB:67:B4:17:52:9C:D9:DB:66:DC:BF:62:24:21:B7:7E:EC:66`, then creates/updates GitHub Release `v<versionName>` with `equilux-v<versionName>.apk` and `update.json`. If the Oracle manifest is not yet updated, the release step skips cleanly (success) until it is. Changelog source: `docs/releases/vX.Y.Z.md`.

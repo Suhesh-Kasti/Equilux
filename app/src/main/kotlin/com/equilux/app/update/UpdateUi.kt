@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,8 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -45,95 +47,68 @@ fun UpdatePromptHost(viewModel: UpdateViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val manifest = state.manifest
     if (state.showDialog && manifest != null) {
-        val colors = LocalEqColors.current
-        Dialog(
-            onDismissRequest = viewModel::remindLater,
-            properties = DialogProperties(usePlatformDefaultWidth = false),
+        UpdateDialog(
+            state = state,
+            manifest = manifest,
+            onUpdateNow = viewModel::updateNow,
+            onRemindLater = viewModel::remindLater,
+            onDismiss = viewModel::dismissDialog,
+        )
+    }
+}
+
+@Composable
+private fun UpdateDialog(
+    state: UpdateUiState,
+    manifest: UpdateManifest,
+    onUpdateNow: () -> Unit,
+    onRemindLater: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = LocalEqColors.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.ink.copy(alpha = 0.32f))
+                .padding(18.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(colors.surfaceElevated)
+                    .verticalScroll(rememberScrollState())
+                    .testTag("update_dialog"),
+            ) {
+                UpdateDialogHeader(manifest = manifest)
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(colors.surfaceElevated)
-                        .verticalScroll(rememberScrollState())
-                        .padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(EqSpacing.m),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(EqSpacing.s),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(52.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(
-                                    Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.72f))),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Image(
-                                painter = painterResource(R.drawable.ic_launcher_fg_daybreak),
-                                contentDescription = null,
-                                modifier = Modifier.size(70.dp),
-                                contentScale = ContentScale.Crop,
-                            )
-                        }
-                        Column {
-                            Text(
-                                stringResource(R.string.update_available_title),
-                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                                color = colors.ink,
-                            )
-                            Text(
-                                "v${manifest.versionName} · ${String.format(
-                                    Locale.US,
-                                    "%.1f MB",
-                                    manifest.sizeBytes / 1_048_576.0,
-                                )}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.secondaryText,
-                            )
-                        }
-                    }
                     Text(
                         stringResource(R.string.update_available_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.secondaryText,
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .eqPanelSurface(
-                                shape = RoundedCornerShape(20.dp),
-                            ).padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            stringResource(R.string.update_changelog_title),
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = colors.accent,
-                        )
-                        (manifest.changelog.ifEmpty { listOf("Bug fixes and improvements") }).forEach { line ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("•", color = colors.accent, style = MaterialTheme.typography.bodyMedium)
-                                Text(line, style = MaterialTheme.typography.bodyMedium, color = colors.ink)
-                            }
-                        }
-                    }
+                    UpdateChangelog(changelog = manifest.changelog)
                     if (state.downloading) {
-                        Text(
-                            stringResource(R.string.update_downloading),
-                            style = MaterialTheme.typography.bodySmall,
+                        LinearProgressIndicator(
+                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
                             color = colors.accent,
+                            trackColor = colors.chip,
                         )
                     }
                     state.message?.let {
                         Text(
-                            it,
+                            text = it,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.secondaryText,
+                            modifier = Modifier.testTag("update_message"),
                         )
                     }
                     PrimaryPillButton(
@@ -141,15 +116,118 @@ fun UpdatePromptHost(viewModel: UpdateViewModel = hiltViewModel()) {
                             if (state.downloading) R.string.update_downloading else R.string.update_now,
                         ),
                         enabled = !state.downloading,
-                        onClick = viewModel::updateNow,
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onUpdateNow,
+                        modifier = Modifier.fillMaxWidth().testTag("update_now"),
                     )
                     PillChip(
                         text = stringResource(R.string.update_remind_later),
-                        onClick = viewModel::remindLater,
-                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onRemindLater,
+                        modifier = Modifier.fillMaxWidth().testTag("update_later"),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateDialogHeader(manifest: UpdateManifest) {
+    val colors = LocalEqColors.current
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                Brush.linearGradient(
+                    listOf(
+                        colors.accent.copy(alpha = 0.22f),
+                        colors.accentContainer.copy(alpha = 0.55f),
+                        colors.surfaceElevated,
+                    ),
+                ),
+            ).padding(20.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(EqSpacing.m),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(58.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Brush.linearGradient(listOf(colors.accent, colors.accent.copy(alpha = 0.72f)))),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_launcher_fg_daybreak),
+                    contentDescription = null,
+                    modifier = Modifier.size(76.dp),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    stringResource(R.string.update_available_title),
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = colors.ink,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+                ) {
+                    VersionPill(text = "v${manifest.versionName}")
+                    VersionPill(
+                        text = String.format(Locale.US, "%.1f MB", manifest.sizeBytes / 1_048_576.0),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VersionPill(text: String) {
+    val colors = LocalEqColors.current
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+        color = colors.accent,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.accentContainer)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+    )
+}
+
+@Composable
+private fun UpdateChangelog(changelog: List<String>) {
+    val colors = LocalEqColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .eqPanelSurface(shape = RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            stringResource(R.string.update_changelog_title),
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+            color = colors.accent,
+        )
+        (changelog.ifEmpty { listOf("Bug fixes and improvements") }).forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 7.dp)
+                        .size(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.accent),
+                )
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -166,27 +244,41 @@ fun UpdateSettingsCard(
         modifier = modifier.fillMaxWidth().eqPanelSurface(shape = RoundedCornerShape(24.dp)).padding(EqSpacing.m),
         verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
     ) {
-        Text(
-            stringResource(R.string.update_settings_title),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = colors.ink,
-        )
-        Text(
-            stringResource(R.string.update_settings_subtitle, BuildConfig.VERSION_NAME),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryText,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.update_settings_title),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = colors.ink,
+                )
+                Text(
+                    stringResource(R.string.update_settings_subtitle, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                )
+            }
+            VersionPill(text = "v${BuildConfig.VERSION_NAME}")
+        }
         state.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryText) }
+        if (state.checking && state.manifest == null) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)),
+                color = colors.accent,
+                trackColor = colors.chip,
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
             PillChip(
                 text = stringResource(if (state.checking) R.string.update_checking else R.string.update_check),
                 onClick = { viewModel.checkForUpdates(manual = true) },
+                modifier = Modifier.testTag("update_check"),
             )
-            state.manifest?.let { manifest ->
+            state.manifest?.let {
                 PillChip(
                     text = stringResource(R.string.update_download_install),
                     selected = true,
                     onClick = viewModel::updateNow,
+                    modifier = Modifier.testTag("update_download_install"),
                 )
             }
         }

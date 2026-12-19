@@ -27,6 +27,7 @@ import com.equilux.app.feature.move.HealthConnectCard
 import com.equilux.app.update.UpdateSettingsCard
 import com.equilux.app.update.UpdateViewModel
 import com.equilux.core.design.components.EqDialog
+import com.equilux.core.design.components.EqDivider
 import com.equilux.core.design.components.EqTopBar
 import com.equilux.core.design.components.GroupedList
 import com.equilux.core.design.components.SettingRow
@@ -60,6 +61,7 @@ fun SettingsScreen(
     val horizontal = Modifier.padding(horizontal = EqSpacing.page)
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showCycle by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("settings_screen"),
         contentPadding = PaddingValues(bottom = EqSpacing.section + navBottom),
@@ -98,6 +100,14 @@ fun SettingsScreen(
                     onClick = { showPermissions = true },
                     modifier = Modifier.testTag("settings_permissions"),
                 )
+                EqDivider()
+                SettingRow(
+                    title = stringResource(R.string.settings_cycle_row),
+                    subtitle = stringResource(R.string.settings_cycle_subtitle),
+                    icon = EqIcons.CalendarMonth,
+                    onClick = { showCycle = true },
+                    modifier = Modifier.testTag("settings_cycle"),
+                )
             }
         }
         item {
@@ -117,6 +127,9 @@ fun SettingsScreen(
     }
     if (showPermissions) {
         PermissionsDialog(onDismiss = { showPermissions = false })
+    }
+    if (showCycle) {
+        CycleTrackingDialog(onDismiss = { showCycle = false })
     }
     if (showAbout) {
         EqDialog(

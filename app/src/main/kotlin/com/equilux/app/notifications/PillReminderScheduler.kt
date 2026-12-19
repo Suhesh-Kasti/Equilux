@@ -122,10 +122,17 @@ class PillReminderReceiver : BroadcastReceiver() {
         val notification = androidx.core.app.NotificationCompat
             .Builder(context, EquiluxNotifications.CHANNEL_PILL)
             .setSmallIcon(R.drawable.ic_stat_equilux)
+            .setColor(0xFF2E9E6B.toInt())
             .setContentTitle(context.getString(R.string.pill_notif_title))
             .setContentText(context.getString(R.string.pill_notif_text, name.ifBlank { "Pill" }, time))
-            .setContentIntent(open)
+            .setStyle(
+                androidx.core.app.NotificationCompat.BigTextStyle().bigText(
+                    context.getString(R.string.pill_notif_text, name.ifBlank { "Pill" }, time),
+                ),
+            ).setContentIntent(open)
             .setAutoCancel(true)
+            .setCategory(androidx.core.app.NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(androidx.core.app.NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
             .addAction(0, context.getString(R.string.pill_notif_taken), taken)
             .build()

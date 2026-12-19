@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.edit
@@ -59,13 +60,20 @@ class UpdateViewModel
         private val prefs = context.getSharedPreferences("equilux_updates", Context.MODE_PRIVATE)
         private val _uiState = MutableStateFlow(UpdateUiState())
         val uiState: StateFlow<UpdateUiState> = _uiState.asStateFlow()
+        private var lastCheckElapsed = 0L
 
         init {
             checkForUpdates(manual = false)
         }
 
+        fun checkOnForeground() {
+            if (SystemClock.elapsedRealtime() - lastCheckElapsed < FOREGROUND_CHECK_INTERVAL_MS) return
+            checkForUpdates(manual = false)
+        }
+
         fun checkForUpdates(manual: Boolean) {
             if (_uiState.value.checking) return
+            lastCheckElapsed = SystemClock.elapsedRealtime()
             _uiState.value = _uiState.value.copy(checking = true, message = null)
             viewModelScope.launch {
                 val manifest = runCatching { fetchManifest() }.getOrNull()
@@ -74,7 +82,7 @@ class UpdateViewModel
                         _uiState.value.copy(checking = false, message = "Could not check for updates. Try again later.")
                     return@launch
                 }
-                val newer = manifest.versionCode > BuildConfig.VERSION_CODE
+                val newer = isNewerThanInstalled(manifest)
                 val reminded = prefs.getString("remind_version", "") == manifest.versionName
                 val show = newer && (manual || !reminded)
                 _uiState.value = _uiState.value.copy(
@@ -192,9 +200,31 @@ class UpdateViewModel
             runCatching { context.startActivity(intent) }
         }
 
+        private fun isNewerThanInstalled(manifest: UpdateManifest): Boolean {
+            if (manifest.versionCode != BuildConfig.VERSION_CODE) {
+                return manifest.versionCode > BuildConfig.VERSION_CODE
+            }
+            return compareVersions(manifest.versionName, BuildConfig.VERSION_NAME) > 0
+        }
+
+        private fun compareVersions(
+            candidate: String,
+            installed: String,
+        ): Int {
+            val left = candidate.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+            val right = installed.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }
+            val size = maxOf(left.size, right.size)
+            for (index in 0 until size) {
+                val diff = (left.getOrNull(index) ?: 0) - (right.getOrNull(index) ?: 0)
+                if (diff != 0) return diff
+            }
+            return 0
+        }
+
         private fun JsonObject.str(key: String): String = this[key]?.jsonPrimitive?.contentOrNull.orEmpty()
 
         companion object {
             const val MANIFEST_URL = "https://equilux.suhesh.com.np/api/equilux/update"
+            private const val FOREGROUND_CHECK_INTERVAL_MS = 20_000L
         }
     }

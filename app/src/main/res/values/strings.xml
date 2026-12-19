@@ -704,4 +704,22 @@
     <string name="train_muscle_title">Muscle frequency (7 days)</string>
     <string name="train_muscle_empty">No workouts logged in the last 7 days.</string>
     <string name="train_muscle_count">%1$s · %2$d</string>
+    <string name="notif_today_big_text">Steps %1$d of %2$d\nWater %3$d of %4$d ml\nTap to open Today or use an action below.</string>
+    <string name="fuel_ai_consent">Estimates only · I understand</string>
+    <string name="fuel_ai_load_models">Models</string>
+    <string name="fuel_ai_loading_models">Loading models…</string>
+    <string name="cycle_title">Cycle tracking</string>
+    <string name="cycle_privacy_note">Private and local-only. This information stays on this phone, is never sent to AI and is never synced.</string>
+    <string name="cycle_start_label">First day of last period (YYYY-MM-DD)</string>
+    <string name="cycle_length_label">Cycle length in days</string>
+    <string name="cycle_period_label">Period length in days</string>
+    <string name="cycle_save">Calculate and save</string>
+    <string name="cycle_saved_hint">Saved locally. Tap Calculate and save to see your estimate.</string>
+    <string name="cycle_phase_title">%1$s phase · estimate</string>
+    <string name="cycle_day_line">Cycle day %1$d</string>
+    <string name="cycle_next_line" tools:ignore="PluralsCandidate">Next period estimate: %1$s (%2$d days)</string>
+    <string name="cycle_fertile_line">Estimated fertile window: %1$s to %2$s</string>
+    <string name="cycle_disclaimer">Estimate only, not medical advice or contraception.</string>
+    <string name="settings_cycle_row">Cycle tracking</string>
+    <string name="settings_cycle_subtitle">Private estimate stored only on this phone</string>
 </resources>

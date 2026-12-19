@@ -1,95 +1,172 @@
 # Equilux
 
-Move. Fuel. Rest. Balance in every day.
+**Move. Fuel. Rest.**
 
-A native Android wellness app: steps from Health Connect, AI-assisted nutrition (bring your own OpenAI- or Anthropic-compatible endpoint), gym logging, sleep, a live status-bar pill, and smart low-battery notifications. Soft pastel design with optional frosted and liquid glass, layered animated 3D icons and a small companion. Sign in with Google so progress restores after a reinstall. Self-hosted sync on PocketBase.
+Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-The name: an equilux is the moment of equal light and dark. The app is about balance between energy in and out, movement and rest, day and night.
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.3
 
-## What is in this pack
+## Features
 
-```
-AGENTS.md                         Operating manual for the coding agent (always loaded)
-docs/PRD.md                       Product requirements and acceptance criteria
-docs/ROADMAP.md                   Phases P0 to P11 with gates (build solid, then add)
-docs/architecture.md              Modules, layers, sync, background strategy
-docs/design.md                    Pastel design system, glass, layered 3D, animated icons, screens
-docs/security.md                  Threat model and security requirements
-docs/data-model.md                Room entities and PocketBase collections
-docs/integrations.md              Health Connect, AI, Open Food Facts, Live Updates, Credential Manager
-docs/nutrition-science.md         Formulas, targets, insight rules
-docs/sleep-and-habits.md          Sleep, mood, streaks, stickers, recap, Today cards
-docs/live-and-smart-notifications.md  Live pill, smart notifications, battery strategy
-docs/auth-google.md               Google sign-in and restore after reinstall
-docs/ai-prompts.md                Prompts, schemas, validation
-docs/backend-deploy.md            Oracle VPS, Docker, Caddy, backups, Google OAuth setup
-docs/dev-environment.md           Linux host, adb, Command Code
-docs/testing-performance.md       Tests, benchmarks, battery and frame budgets
-docs/PROGRESS.md                  Agent memory between sessions
-docs/reference/                   Inspiration screenshots (for you; agent uses design.md section 0)
-app/AGENTS.md, server/AGENTS.md   Subdirectory rules
-server/                           Dockerfile, compose, Caddyfile, .env.example, pb_hooks
-scripts/                          adb, install, ui-dump, jank-report, grant-perms, gate
-```
+- **Today**: real step ring, sleep, calories/macros, water, streak, insight, layout editor and Calm mode.
+- **Move**: Health Connect steps/sleep/workouts/distance/calories/heart rate/weight/body fat, sensor fallback, day detail and a unified history calendar.
+- **Fuel**: real meal and water totals, AI meal logging with text/photo, editable nutrient review, AI model list, daily cap and estimates consent, insights, Balance and weekly recap.
+- **Train**: weekly plan editor (weekday, name, muscle chips, rest day), workout timer, finish sheet, manual workout entry, 7-day muscle frequency and calendar markers.
+- **Live pill and notifications**: silent ongoing live pill with sleep/calories/steps slots, progress style, quick actions, pill reminders with exact alarms when allowed, and Today summary.
+- **Privacy and permissions**: Settings > Privacy > Permissions manages notifications, photos, camera, OTA install access, exact alarms and all Health Connect read permissions; local-only cycle tracking is stored only on the phone.
+- **OTA updates**: in-app update dialog with changelog, **Update now** and **Remind me later**, SHA-256/size verification and system installer handoff; always selects the highest available version.
+- **Sync and auth**: email/password and Google Sign-In (Credential Manager) with encrypted Room storage, Keystore AI key storage and PocketBase sync.
 
-## Start here
+## Requirements
 
-1. Read docs/dev-environment.md and prepare the Linux host (JDK 17, Android SDK, adb, Command Code with your DeepSeek key).
-2. Pair the phone: `scripts/adb-wireless.sh pair <ip:port> <code>` then `scripts/adb-wireless.sh connect <ip:port>`.
-3. `git init`, commit the pack, start Command Code in this folder and paste the kickoff prompt.
-
-Kickoff prompt:
-
-```
-Read AGENTS.md, then docs/PROGRESS.md and docs/ROADMAP.md. Start Phase P0.
-Follow the session protocol and the phase rules. Show me a short plan, then execute.
-Stop at the P0 gate and tell me exactly what to check on the phone.
-```
-
-Continue prompt:
-
-```
-Read docs/PROGRESS.md and continue the current phase from "Next 3 actions".
-```
-
-Gate prompt (after you reviewed a phase):
-
-```
-Gate passed for <Px>. Notes: <your feedback>. Fix the notes first, then start the next phase.
-```
-
-## Decisions already made
-
-- Native Kotlin and Compose for Health Connect, Live Updates, glass shaders and 120 Hz smoothness.
-- Phases with hard gates so the base stays solid. Sync is proven on the first data type in Phase 2, then every feature adds its own sync.
-- Offline-first. The phone database is the source of truth. PocketBase syncs, and Google sign-in restores it after a reinstall.
-- AI calls go from the phone straight to your provider. The server never sees your key.
-- No emoji. Icons only, animated where it helps.
-- Pastel surfaces with deeper accents for contrast. Cute elements are optional and can be switched to Calm mode.
-- 18+ only, sideloaded first. Fat, muscle and sleep scores are estimates and labeled that way.
+- JDK 17
+- Android SDK platform `android-37.2` (compileSdk 37, compileSdkMinor 2) and build-tools `36.0.0`
+- Android device/emulator API 33+ for running the app
+- Linux/macOS shell; `adb` for install and UI checks
+- `local.properties` with `sdk.dir=/path/to/Android/Sdk` (or `ANDROID_HOME`)
 
 ## Build and install
 
 ```bash
+./gradlew :app:assembleDebug --console=plain
 ./gradlew :app:assembleRelease --console=plain
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-Requirements: JDK 17, Android SDK platform 37.2 (compileSdk 37), Android build-tools 36.0.0. Set `sdk.dir` in a gitignored `local.properties` or `ANDROID_HOME`.
+The local release build signs with `keystore.properties` (gitignored) when present. For the working Equilux build, point it at the debug keystore:
 
-## GitHub and Releases
+```properties
+# keystore.properties (never commit)
+storeFile=/home/you/.android/debug.keystore
+storePassword=android
+keyAlias=androiddebugkey
+keyPassword=android
+```
 
-See [docs/RELEASING.md](docs/RELEASING.md) for pushing the repo, building signed APKs, and publishing APKs to GitHub Releases (web UI, `gh release create`, or automatic `v*` tag workflow in `.github/workflows/android-release.yml`). Never commit `.env`, `keystore.properties`, `*.jks`, `local.properties`, or `server/.env`; they are already gitignored.
+Release APK output: `app/build/outputs/apk/release/app-release.apk`.
 
-## AI provider setup (free Gemini, OpenAI, Anthropic-compatible)
+## Checks and tests
 
-Settings → AI provider:
-- Gemini (free): base URL `https://generativelanguage.googleapis.com/v1beta/openai`, model `gemini-2.5-flash`, API key from `aistudio.google.com/apikey`.
-- OpenAI: `https://api.openai.com/v1`, model e.g. `gpt-4o-mini`.
-- Anthropic: `https://api.anthropic.com`, model e.g. `claude-3-5-haiku-latest`.
-- Any OpenAI-compatible endpoint (DeepSeek, OpenRouter, local server): choose OpenAI-compatible and set its base URL and model.
+```bash
+./gradlew ktlintCheck detekt --console=plain
+./gradlew :core:domain:test :core:data:testDebugUnitTest :app:testDebugUnitTest --console=plain
+./gradlew :app:lintDebug --console=plain
+scripts/gate.sh quick        # fast local gate
+scripts/gate.sh full         # full gate including device checks
+```
 
-API keys are stored only in the Keystore-backed SecretStore and are never exported in backups.
+## Google Sign-In
+
+Google Sign-In requires the app signing SHA-1 to be registered for the package in Google Cloud Console:
+
+1. Create/select a Google Cloud project and OAuth consent screen.
+2. Create an OAuth client ID of type **Web application**. Put its client ID in:
+   - `gradle.properties` as `eq.googleWebClientId=...`
+   - `server/.env` as `GOOGLE_WEB_CLIENT_ID=...`
+3. Create Android OAuth client IDs for package `com.equilux.app` (and `com.equilux.app.debug` for debug builds) with the signing key SHA-1.
+4. Get the local debug/release SHA-1:
+
+```bash
+keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep SHA1:
+# Equilux local key SHA-1: FE:1F:FB:67:B4:17:52:9C:D9:DB:66:DC:BF:62:24:21:B7:7E:EC:66
+```
+
+A different signing key (for example an APK signed on a different machine or CI runner) produces “Sign in cancelled” from Credential Manager. Always sign releases with the registered key.
+
+## AI provider setup
+
+Open **Settings > AI provider** in the app:
+
+| Provider | Base URL | Example model |
+|---|---|---|
+| Gemini (free tier, OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
+| Anthropic | `https://api.anthropic.com` | `claude-3-5-haiku-latest` |
+| DeepSeek/OpenRouter/local OpenAI-compatible | provider base URL | provider model |
+
+- API keys are stored only in the Android Keystore-backed `SecretStore` and are never synced or included in exports.
+- Use **Models** to load available models from the provider, **Test connection** to verify, and confirm the estimates consent toggle before saving.
+- AI meal analysis returns a fixed JSON nutrition schema; values are estimates and can be edited per item before saving.
+
+## Health Connect and permissions
+
+Settings > Health Connect connects read-only access for steps, sleep, workouts, distance, active calories, heart rate, weight and body fat. Health Connect requires the Health Connect app/provider to be installed and the user to approve permissions on the device.
+
+Settings > Privacy > Permissions shows live status and actions for notifications, photos, camera, install unknown apps (OTA), exact alarms (pill reminders) and every Health Connect permission. Settings > Privacy > Cycle tracking is a local-only estimate stored in device preferences; it is never synced or sent to AI.
+
+## OTA server
+
+The production server runs on the Oracle VPS behind Cloudflare Tunnel and Caddy:
+
+- Public base URL: `https://equilux.suhesh.com.np`
+- Health: `GET /api/health`
+- OTA manifest: `GET /api/equilux/update`
+- Static downloads: `https://equilux.suhesh.com.np/downloads/equilux-vX.Y.Z-<sha8>.apk` and `downloads/update.json`
+
+`server/pb_hooks/update.pb.js` selects the highest `versionCode` across the server manifest (`APP_UPDATE_MANIFEST_URL`) and the latest GitHub release `update.json`, with `APP_UPDATE_*` env variables as fallback. The manifest response contains `version_code`, `version_name`, `apk_url`, `sha256`, `size_bytes` and `changelog`.
+
+PocketBase bakes hooks into its image, so after editing hooks deploy with:
+
+```bash
+scp server/pb_hooks/*.pb.js oracle:~/equilux/server/pb_hooks/
+ssh oracle "cd ~/equilux/server && docker compose -f docker-compose.prod.yml up -d --build pocketbase && docker compose -f docker-compose.prod.yml restart caddy"
+```
+
+Caddy serves `~/equilux/downloads` at `/downloads/*` via `../downloads:/srv/downloads:ro` and `handle_path /downloads/*`.
+
+## Publishing an update (changelog + OTA + GitHub Release)
+
+1. Bump `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. Add `docs/releases/vX.Y.Z.md` with the user-facing changelog bullets.
+3. Run checks and build the signed release locally:
+   ```bash
+   ./gradlew ktlintCheck detekt :app:lintDebug :app:assembleRelease --console=plain
+   ```
+4. Publish the signed APK and manifest to Oracle:
+   - Generate `update.json` with `versionCode`, `versionName`, `apkUrl` (`https://equilux.suhesh.com.np/downloads/equilux-vX.Y.Z-<sha8>.apk`), `sha256`, `sizeBytes`, `changelog` (contents of `docs/releases/vX.Y.Z.md`).
+   - Copy the APK to `~/equilux/downloads/equilux-vX.Y.Z-<sha8>.apk` and `update.json` to `~/equilux/downloads/update.json`.
+   - Update `APP_UPDATE_*` in `server/.env` (fallback) and restart PocketBase/Caddy.
+5. Commit and push to `master`.
+
+The GitHub Actions workflow `.github/workflows/android-release.yml` then:
+
+- Builds debug + release verification APKs (workflow artifact `equilux-apk`).
+- Reads the OTA manifest; if it matches the app version, downloads the stable-signed APK, verifies size, SHA-256 and signer certificate SHA-1 (`FE:1F:...EC:66`), and creates/updates the GitHub Release `vX.Y.Z` with `equilux-vX.Y.Z.apk` and `update.json`.
+- If the Oracle manifest is not yet updated to this version, it exits successfully with a notice instead of failing, so no failure email is sent.
+- It never publishes the ephemeral CI-built APK, so Google Sign-In and OTA update signatures stay consistent.
+
+Changelog location: `docs/releases/vX.Y.Z.md`.
+
+The app checks `/api/equilux/update` on launch and on foreground resume. If a higher version exists it shows the update dialog with the changelog and **Update now** / **Remind me later**; Settings > Software update keeps **Check for updates** and **Download and install**.
+
+## Server environment
+
+See `server/.env.example`. Never commit `server/.env`, `.admin-credentials`, `keystore.properties`, `*.jks`, or `local.properties`.
+
+Key production variables: `PB_VERSION`, `PB_ENCRYPTION_KEY`, `GOOGLE_WEB_CLIENT_ID`, `SIGNUP_MODE`, `ALLOWED_EMAILS`, `APP_UPDATE_MANIFEST_URL`, `APP_UPDATE_VERSION_CODE`, `APP_UPDATE_VERSION_NAME`, `APP_UPDATE_APK_URL`, `APP_UPDATE_SHA256`, `APP_UPDATE_SIZE_BYTES`, `APP_UPDATE_CHANGELOG`.
+
+## Project layout
+
+```
+app/                 Android app (Compose UI, Hilt, navigation, notifications, widgets, update flow)
+core/domain/         Pure Kotlin models, calculators, cycle tracking, LLM parsing, science formulas
+core/data/           Room/SQLCipher, DataStore, Ktor/PocketBase, Health Connect, secret store
+core/design/         Theme tokens, glass surfaces, scenes, icons, components
+server/              PocketBase Docker, hooks, migrations, Caddy config, .env.example
+scripts/             adb, install-run, UI dump, jank report, ai smoke, gate
+docs/                PRD, ROADMAP, architecture, design, security, auth, deployment, PROGRESS
+docs/releases/       Per-version changelog files (source for GitHub Release notes and OTA changelog)
+.github/workflows/   CI validation and verified GitHub Release publishing
+```
+
+## Documentation map
+
+- `docs/ROADMAP.md` — phases and checklist with honest status
+- `docs/PROGRESS.md` — session log, decisions and verification evidence
+- `docs/RELEASING.md` — release checklist and CI/OTA notes
+- `docs/auth-google.md` — Google sign-in setup and SHA-1 troubleshooting
+- `docs/backend-deploy.md` — Oracle VPS, Docker, Caddy and Cloudflare Tunnel
+- `docs/security.md`, `docs/design.md`, `docs/architecture.md` — security, UI system and structure
 
 ## Project status
 
@@ -98,30 +175,20 @@ API keys are stored only in the Keystore-backed SecretStore and are never export
 | P0 Toolchain and skeleton | Done | Gradle 9.7, AGP 9.5.3, Kotlin 2.4.21, Hilt, Compose |
 | P1 Design system and shell | Done | Themes, glass, scenes, companion, navigation, Settings, Design lab |
 | P2 Data core, auth and sync | Done | Encrypted Room/SQLCipher, SecretStore, PocketBase auth/sync, production server |
-| P3 Onboarding, profile, Today | Done | Companion welcome/auth, 5-step onboarding, profile editor/history, Today layout editor, real data |
-| P4 Move and steps | Done | Health Connect steps/sleep/workouts/distance/calories/heart/weight/body fat permissions, sensor fallback, StepSyncWorker, Move/History calendar, Settings permission center |
-| P5 Rest and sleep | Mostly done | READ_SLEEP/stages, manual log, sleep timer, score/consistency, mood card; dedicated sync collections remain |
-| P6 Train and gym | Mostly done | Workouts, timer, finish sheet, weekly plan editor (weekday/name/muscles/rest), manual workout entry, 7-day muscle frequency, calendar markers, balance gym burn; dedicated workouts collection sync remains |
-| P7 Fuel core and AI | Mostly done | Real Fuel/water, Gemini/OpenAI/Anthropic-compatible settings, Keystore key, vision/text meal analysis with editable quantities, usual foods; offline queue/model list remain |
-| P8 Barcode, notifications, live pill | Mostly done | CameraX barcode scanner, smart rules, live pill with progress style/actions, Today actions; Tier A edge cases and 24h battery verification remain |
-| P9 Balance, insights, delight | Mostly done | Balance/recap screen, estimates, streaks/stickers/reactions, insight rules; method sheets and dedicated celebrations remain |
-| P10 Hardening and release | In progress | README/user guide, release workflow/docs, in-app OTA prompt + Settings update card (v1.0.1 manifest live), Settings > Privacy > Permissions center; production keystore secrets, accessibility/TalkBack, macrobenchmarks, 24h battery and release security checklist remain |
+| P3 Onboarding, profile, Today | Done | Companion welcome/auth, 5-step onboarding, profile editor/history, Today layout editor |
+| P4 Move and steps | Done | Health Connect permissions/aggregates, sensor fallback, StepSyncWorker, Move/History calendar, reactive day rollover |
+| P5 Rest and sleep | Mostly done | Sleep stages/manual log/timer/score/mood; dedicated sleep_session/mood_checkin sync collections still pending |
+| P6 Train and gym | Mostly done | Timer, finish sheet, weekly plan editor, manual entry, muscle frequency; dedicated workouts sync collection pending |
+| P7 Fuel core and AI | Mostly done | AI settings/model list/consent/test/repair retry, meal analysis, editable review; offline queue and dedicated collections pending |
+| P8 Barcode, notifications, live pill | Mostly done | Barcode scanner, smart rules, live pill, actions, redesigned notification styles; 24-hour battery verification pending |
+| P9 Balance, insights, delight | Mostly done | Balance/recap, insight rules, streaks/stickers/reactions; method sheets and dedicated celebration polish pending |
+| P10 Hardening and release | In progress | OTA dialog/updater, permission center, CI/GitHub release mirroring, README; production keystore, accessibility, benchmarks, 24h battery, security checklist pending |
+| P11 Optional | Partial | Local-only cycle tracking and AI meal photo recognition done; Glance widgets, adaptive TDEE, body map, supplements checklist, Filament pending |
 
-Task list: #10 pill reminders, #18 in-app update prompt, #22 lock-screen subtle live pill, plus dedicated per-collection sync migrations, workout plan editor, LLM offline queue/model fetch/repair retry, and P10 manual device checks.
+## Troubleshooting
 
-## P11 widgets
-Resizable home-screen widget (Equilux daily): long-press home screen, Widgets, Equilux, drag and resize. It adapts between compact (steps + calories), medium (water + sleep) and large (active workout row) layouts and updates from real data.
-
-## Scenes, companions and animated icons
-
-- Companion (Bakhri/Bakhra) appears on Welcome, Onboarding, Today header and Settings preview, with distinct slow animations for all 8 styles.
-- Layer scenes animate real empty states: FlameScene in Fuel empty meals, MoonStarsScene in Sleep empty state, Equilux mark and water/dumbbell scenes in onboarding and Design lab.
-- Mood check-in uses animated drawn face icons; Design lab remains the catalog for all scenes, triggers and animated icons.
-
-## P11 widgets
-
-The resizable Equilux daily widget uses small/medium/large layouts with themed accent colors, rounded cards, metric icons and progress bars. Long-press home screen -> Widgets -> Equilux.
-
-## Pill reminders and OTA updates
-- Settings -> Pill reminders: add pill name and time; scheduled alarm + notification with Mark taken; reschedules after reboot.
-- OTA: the app checks `/api/equilux/update` on launch and in Settings -> Software update. The manifest JSON fields are `version_code`, `version_name`, `apk_url` (https), `sha256`, `size_bytes`, `changelog`; configure the server env variables APP_UPDATE_VERSION_CODE, APP_UPDATE_VERSION_NAME, APP_UPDATE_APK_URL, APP_UPDATE_SHA256, APP_UPDATE_SIZE_BYTES, APP_UPDATE_CHANGELOG (pipe-separated). Download verifies size and SHA-256 before opening the system installer. "Remind me later" remembers the version; the Settings card still lets you check and install.
+- **Google sign-in says cancelled:** signing SHA-1/package is not registered in Google Cloud or the APK was signed by a different key. See Google Sign-In section above.
+- **CI build failed:** check Actions logs; the release publish step skips cleanly if the Oracle manifest is not updated yet. Real failures are compile/lint/test or signature/size verification errors.
+- **Steps show 0 after midnight:** fixed in 1.0.3; the day is now reactive at midnight and on app foreground. Health Connect must still have READ_STEPS granted.
+- **OTA dialog does not appear:** ensure a newer `version_code` is in `/api/equilux/update`; if you chose Remind me later for that version, open Settings > Software update and tap Check for updates.
+- **Camera/barcode or AI meal photo fails:** grant Camera and Photos in Settings > Privacy > Permissions.

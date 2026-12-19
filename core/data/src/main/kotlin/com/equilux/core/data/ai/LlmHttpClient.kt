@@ -117,6 +117,57 @@ class LlmHttpClient {
             }
         }
 
+    suspend fun fetchModels(
+        protocol: String,
+        baseUrl: String,
+        apiKey: String,
+    ): Result<List<String>> =
+        withContext(Dispatchers.IO) {
+            val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = true).getOrNull()
+                ?: return@withContext Result.failure(IllegalArgumentException("Invalid AI endpoint"))
+            if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("Add an API key first."))
+            runCatching {
+                val connection = (URL(endpoint.modelsUrl).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 25000
+                    if (endpoint.protocol == "anthropic") {
+                        setRequestProperty("x-api-key", apiKey)
+                        setRequestProperty("anthropic-version", "2023-06-01")
+                    } else {
+                        setRequestProperty("Authorization", "Bearer $apiKey")
+                    }
+                }
+                try {
+                    val code = connection.responseCode
+                    val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                    val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (code !in 200..299) error(friendlyHttpError(code))
+                    if (text.length > 1_000_000) error("Response too large")
+                    val root = json.parseToJsonElement(text).jsonObject
+                    root["data"]
+                        ?.jsonArray
+                        ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+                        ?.filter { it.isNotBlank() }
+                        ?.distinct()
+                        ?.take(40)
+                        .orEmpty()
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        }
+
+    private fun friendlyHttpError(code: Int): String =
+        when (code) {
+            401, 403 -> "Check your API key in AI settings."
+            404 -> "Model or endpoint not found. Check AI settings."
+            408 -> "AI request timed out. Please retry."
+            429 -> "AI rate limit reached. Wait a moment and try again."
+            in 500..599 -> "AI provider is busy right now (HTTP $code). Try again shortly."
+            else -> "HTTP $code"
+        }
+
     private fun shouldRetry(message: String): Boolean =
         message.contains("HTTP 408") || message.contains("HTTP 429") || message.contains("HTTP 5") ||
             message.contains("busy right now") || message.contains("rate limit") || message.contains("timed out")
@@ -206,16 +257,7 @@ class LlmHttpClient {
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val text = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                if (code !in 200..299) {
-                    when (code) {
-                        401, 403 -> error("Check your API key in AI settings.")
-                        404 -> error("Model or endpoint not found. Check AI settings.")
-                        408 -> error("AI request timed out. Please retry.")
-                        429 -> error("AI rate limit reached. Wait a moment and try again.")
-                        in 500..599 -> error("AI provider is busy right now (HTTP " + code + "). Try again shortly.")
-                        else -> error("HTTP $code")
-                    }
-                }
+                if (code !in 200..299) error(friendlyHttpError(code))
                 if (text.length > 1_000_000) error("Response too large")
                 text
             } finally {

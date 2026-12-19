@@ -39,25 +39,25 @@ jobs:
           fi
           mkdir -p "$SDK"
           echo "sdk.dir=${SDK}" > local.properties
-      - name: Configure release signing
+      - name: Optional release signing for validation build
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing ANDROID_KEYSTORE_BASE64 secret. A stable release keystore is required so Google Sign-In and OTA updates work."
-            exit 1
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            {
+              echo "storeFile=release.keystore"
+              echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+              echo "keyAlias=$ANDROID_KEY_ALIAS"
+              echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            } > keystore.properties
+            echo "Signing keystore restored from repository secrets."
+          else
+            echo "No signing secret configured; this run validates the build and publishes the verified signed APK from the OTA server."
           fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
-          {
-            echo "storeFile=release.keystore"
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-          } > keystore.properties
-          echo "Release signing configured."
       - name: Make gradlew executable
         run: chmod +x gradlew
       - name: Build debug and release APK
@@ -68,77 +68,111 @@ jobs:
           if grep -q "BUILD SUCCESSFUL" build.log; then exit 0; fi
           grep -E "FAILURE|What went wrong|Could not|Execution failed|Caused by|> Task .* FAILED|error:|e: " build.log | tail -n 25 | while IFS= read -r line; do echo "::error::${line}"; done
           exit 1
-      - name: Upload APK artifact
+      - name: Upload validation APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: equilux-apk
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/apk/debug/app-debug.apk
-      - name: Publish APK to GitHub Release
+      - name: Publish verified signed APK to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          else
-            VER=$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | sed -E 's/.*"([^"]+)"/\1/')
-            TAG="v${VER}"
-          fi
-          export TAG
-          cp app/build/outputs/apk/release/app-release.apk "equilux-${TAG}.apk"
-          python3 - <<'PY' > release.log 2>&1 || { cat release.log; exit 1; }
-          import hashlib, json, os, re, sys, urllib.request, urllib.error
+          python3 - <<'PY'
+          import glob, hashlib, json, os, shutil, subprocess, sys, urllib.request, urllib.error
+
           repo = os.environ["GITHUB_REPOSITORY"]
-          tag = os.environ["TAG"]
           token = os.environ["GH_TOKEN"]
-          asset = f"equilux-{tag}.apk"
+          gradle = open("app/build.gradle.kts").read()
+          import re
+          version_code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
+          version_name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
+          tag = f"v{version_name}"
+          expected_cert = "fe1ffb67b417529cd9db66dcbf622421b77eec66"
+
+          def fetch_json(url, headers=None):
+              req = urllib.request.Request(url, headers=headers or {"Accept": "application/json", "User-Agent": "equilux-ci"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  return json.loads(r.read().decode())
+
+          manifest_url = f"https://equilux.suhesh.com.np/api/equilux/update?t={os.urandom(4).hex()}"
+          manifest = fetch_json(manifest_url)
+          if int(manifest.get("version_code", -1)) != version_code or manifest.get("version_name") != version_name:
+              print(
+                  "Skipping GitHub Release mirror: OTA server manifest is "
+                  f"v{manifest.get('version_name')} (code {manifest.get('version_code')}) "
+                  f"but this commit is v{version_name} (code {version_code}). "
+                  "Publish the signed APK + update.json to the OTA server first; the next CI run will publish the release."
+              )
+              sys.exit(0)
+          apk_url = manifest["apk_url"]
+          if not apk_url.startswith("https://"):
+              print("OTA manifest apk_url must be https"); sys.exit(1)
+          apk_name = f"equilux-{tag}.apk"
+          with urllib.request.urlopen(apk_url, timeout=180) as r, open(apk_name, "wb") as f:
+              shutil.copyfileobj(r, f)
+          data = open(apk_name, "rb").read()
+          sha = hashlib.sha256(data).hexdigest()
+          if len(data) != int(manifest["size_bytes"]) or sha.lower() != str(manifest["sha256"]).lower():
+              print("Downloaded APK does not match manifest size/sha256"); sys.exit(1)
+          apksigner = os.path.join(os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk"), "build-tools", "36.0.0", "apksigner")
+          if not os.path.exists(apksigner):
+              found = glob.glob(os.path.join(os.environ.get("ANDROID_HOME", "/usr/local/lib/android/sdk"), "build-tools", "*", "apksigner"))
+              apksigner = sorted(found)[-1] if found else "apksigner"
+          certs = subprocess.check_output([apksigner, "verify", "--print-certs", apk_name], text=True)
+          cert_line = [line for line in certs.splitlines() if "SHA-1 digest" in line][0]
+          cert = cert_line.split(":", 1)[1].replace(":", "").replace(" ", "").strip().lower()
+          if cert != expected_cert:
+              print(f"APK signer SHA-1 {cert} does not match expected release key {expected_cert}"); sys.exit(1)
+
+          notes_path = f"docs/releases/{tag}.md"
+          if os.path.exists(notes_path):
+              notes = open(notes_path).read()
+          else:
+              notes = f"# Equilux {tag}\n\n" + "\n".join(f"- {item}" for item in manifest.get("changelog", []))
+          update = {
+              "versionCode": version_code,
+              "versionName": version_name,
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
+              "sha256": sha,
+              "sizeBytes": len(data),
+              "changelog": notes,
+          }
+          with open("update.json", "w") as f:
+              json.dump(update, f, indent=2)
+
           base = f"https://api.github.com/repos/{repo}"
-          def call(method, url, data=None, ctype="application/json"):
+          def api(method, url, payload=None, ctype="application/json"):
               headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "equilux-ci"}
-              if data is not None:
+              if payload is not None:
                   headers["Content-Type"] = ctype
-              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              req = urllib.request.Request(url, data=payload, headers=headers, method=method)
               try:
                   with urllib.request.urlopen(req, timeout=180) as r:
                       raw = r.read().decode()
                       return r.status, json.loads(raw) if raw else {}
               except urllib.error.HTTPError as e:
                   return e.code, e.read().decode()
-          notes_path = f"docs/releases/{tag}.md"
-          notes = open(notes_path).read() if os.path.exists(notes_path) else f"Equilux Android release {tag}"
-          gradle = open("app/build.gradle.kts").read()
-          version_code = int(re.search(r"versionCode\s*=\s*(\d+)", gradle).group(1))
-          version_name = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
-          with open(asset, "rb") as f:
-              apk = f.read()
-          manifest = {
-              "versionCode": version_code,
-              "versionName": version_name,
-              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{asset}",
-              "sha256": hashlib.sha256(apk).hexdigest(),
-              "sizeBytes": len(apk),
-              "changelog": notes,
-          }
-          with open("update.json", "w") as f:
-              json.dump(manifest, f, indent=2)
-          code, body = call("GET", f"{base}/releases/tags/{tag}")
+
+          code, body = api("GET", f"{base}/releases/tags/{tag}")
           if code == 200:
               rid = body["id"]
-              for a in body.get("assets", []):
-                  if a["name"] in (asset, "update.json"):
-                      call("DELETE", f"{base}/releases/assets/{a['id']}")
-              call("PATCH", f"{base}/releases/{rid}", json.dumps({"body": notes}).encode())
+              for asset in body.get("assets", []):
+                  if asset["name"] in (apk_name, "update.json"):
+                      api("DELETE", f"{base}/releases/assets/{asset['id']}")
+              api("PATCH", f"{base}/releases/{rid}", json.dumps({"body": notes}).encode())
           elif code == 404:
-              code, body = call("POST", f"{base}/releases", json.dumps({"tag_name": tag, "name": f"Equilux {tag}", "body": notes, "draft": False, "prerelease": False}).encode())
+              code, body = api("POST", f"{base}/releases", json.dumps({"tag_name": tag, "name": f"Equilux {tag}", "body": notes, "draft": False, "prerelease": False}).encode())
               if code not in (200, 201):
-                  print("create failed", code, body); sys.exit(1)
+                  print("Release create failed", code, body); sys.exit(1)
               rid = body["id"]
           else:
-              print("release lookup failed", code, body); sys.exit(1)
-          for name, payload, ctype in ((asset, apk, "application/octet-stream"), ("update.json", open("update.json", "rb").read(), "application/json")):
-              code, body = call("POST", f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name={name}", payload, ctype)
+              print("Release lookup failed", code, body); sys.exit(1)
+          for name, ctype in ((apk_name, "application/octet-stream"), ("update.json", "application/json")):
+              payload = open(name, "rb").read()
+              code, body = api("POST", f"https://uploads.github.com/repos/{repo}/releases/{rid}/assets?name={name}", payload, ctype)
               if code not in (200, 201):
-                  print("upload failed", name, code, body); sys.exit(1)
-              print("uploaded:", body.get("browser_download_url"))
+                  print("Asset upload failed", name, code, body); sys.exit(1)
+              print("Published", name, "->", body.get("browser_download_url"))
           PY

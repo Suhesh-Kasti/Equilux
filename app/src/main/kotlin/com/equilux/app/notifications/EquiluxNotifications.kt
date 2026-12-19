@@ -1,5 +1,6 @@
 package com.equilux.app.notifications
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -48,6 +49,7 @@ object EquiluxNotifications {
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
+            lockscreenVisibility = Notification.VISIBILITY_PRIVATE
         }
         manager.createNotificationChannel(liveChannel)
     }
@@ -81,19 +83,26 @@ object EquiluxNotifications {
             .build()
         val replyAction = NotificationCompat.Action
             .Builder(
-                R.drawable.ic_launcher_fg_daybreak,
+                0,
                 context.getString(R.string.notif_log_meal),
                 PendingIntent.getBroadcast(context, 3, replyIntent, flags),
             ).addRemoteInput(reply)
             .build()
         val notification = NotificationCompat
             .Builder(context, CHANNEL_TODAY)
-            .setSmallIcon(R.drawable.ic_launcher_fg_daybreak)
+            .setSmallIcon(R.drawable.ic_stat_equilux)
+            .setColor(0xFF2E9E6B.toInt())
             .setContentTitle(context.getString(R.string.notif_today_title))
             .setContentText(context.getString(R.string.notif_today_text, steps, stepGoal, waterMl, waterGoalMl))
-            .setContentIntent(open)
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    context.getString(R.string.notif_today_big_text, steps, stepGoal, waterMl, waterGoalMl),
+                ),
+            ).setContentIntent(open)
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .addAction(0, context.getString(R.string.notif_live_add_water), addWater)
             .addAction(0, context.getString(R.string.notif_undo_water), undoWater)
             .addAction(replyAction)
@@ -171,7 +180,6 @@ object EquiluxNotifications {
             .setColorized(false)
             .setContentTitle(payload.title)
             .setContentText(payload.headline)
-            .setSubText(payload.summary)
             .setContentIntent(open)
             .setDeleteIntent(dismiss)
             .setOngoing(true)
@@ -179,7 +187,7 @@ object EquiluxNotifications {
             .setSilent(true)
             .setShowWhen(false)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setShortCriticalText(payload.compact)
             .setRequestPromotedOngoing(true)
@@ -209,8 +217,14 @@ object EquiluxNotifications {
                     .setProgress(payload.progressPercent.coerceIn(0, 100))
                     .setStyledByProgress(true)
                 builder.setStyle(progressStyle)
+                builder.setSubText(payload.summary)
             } else {
-                builder.setStyle(NotificationCompat.BigTextStyle().bigText(payload.details))
+                builder.setSubText(payload.title)
+                builder.setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        payload.headline + "\n" + payload.summary + "\n" + payload.details,
+                    ),
+                )
                 builder.setProgress(100, payload.progressPercent.coerceIn(0, 100), false)
             }
         }

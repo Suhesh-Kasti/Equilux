@@ -80,9 +80,9 @@ Exit: manual and Health Connect sleep agree with the score tests, nap rules veri
 Exit: start, force-stop, wait 2 minutes, reopen shows correct time.
 
 ## P7 Fuel core (F3 part 1)
-- [ ] AI settings: protocol, URL validator, key field with security controls, model list, presets, Test connection, consent, daily cap. (Partial: Fuel AI settings sheet saves protocol/base URL/model/daily cap into wellness store with https/local-http URL validation via LlmValidator; API key Keystore field, model fetch/presets/Test connection/consent pending.)
+- [x] AI settings: protocol, URL validator, key field with security controls, model list, presets, Test connection, consent, daily cap. (FuelAiCard: protocol/base URL/model/daily cap, Keystore API key, Gemini/OpenAI/Anthropic presets, Load models from provider endpoint, required estimates-consent toggle, Test connection, URL validation, daily cap.)
 - [x] LlmClient (OpenAI-compatible and Anthropic-compatible), retries, fallbacks, redaction. Emoji stripping in outputs. (LlmHttpClient in core:data: both protocols, compatibility retry, 408/429/5xx timeout retry, 1 MB cap, emoji strip/redaction; used by AI meal flow and Test connection.)
-- [ ] Prompts, parser, validator, repair retry, offline queue. Golden and injection samples pass. (Fixed schema prompt/parser/validator + injection/redaction tests done; repair retry and offline queue still pending.)
+- [ ] Prompts, parser, validator, repair retry, offline queue. (Fixed schema prompt/parser/validator + injection/redaction tests + one automatic JSON repair retry done; offline queue still pending.)
 - [x] Quick Log (text, manual), review sheet, save meal, favorites. (Water persists, barcode camera, AI text/photo meal flow with editable quantity review sheet, save meal, usual-food quick re-add from history.)
 - [ ] Fuel screen (rings, macros, fat breakdown, meals, nutrient list). Water with animated drop. (Existing Fuel sample screen + new AI settings card; meal data not yet wired.)
 - [ ] meals, water_logs, foods collections and sync tests. scripts/ai-smoke.sh. (Not done: meals/water stored in wellness user_prefs blob; no dedicated collections or ai-smoke script.)
@@ -98,7 +98,7 @@ Exit: scan five real products, use every notification action, reboot test, pill 
 
 ## P9 Balance, insights and delight (F5, F6, F13)
 - [x] EnergyBalance, FatChange, LeanMass estimators with golden tests. Balance screen, EstimateBadge, method sheets, weight trend. (2026-12-18: BalanceScreen + BalanceViewModel energy/body change/weekly recap/streak/insight cards reachable from Fuel; EstimateBadge and method note; BalanceAndDelightTest 4 tests green. Weight trend is current weight + projected weekly scale change estimate; standalone method sheets pending.)
-- [ ] Insight rules and AI insight, cache and caps, bottom-of-Fuel card and Today card. Banned-phrase test. (Partial: deterministic InsightEngine with banned-phrase test + Today fallback insight + Fuel/Balance insight cards; AI insight daily cap enforced; persistent cache still pending.)
+- [x] Insight rules and AI insight, cache and caps, bottom-of-Fuel card and Today card. Banned-phrase test. (InsightEngine + banned-phrase test, Today fallback, Fuel/Balance insight cards, AI daily cap and persistent lastInsight in encrypted wellness snapshot.)
 - [x] Streaks, stickers, companion reactions, celebrations (Calm mode respected), weekly recap. (2026-12-18: step/logging streaks, sticker thresholds, companion reaction labels and weekly recap built and shown in BalanceScreen; unit tests green. Dedicated celebration animation/Calm toggle still pending.)
 Exit: human reads every insight template, sticker rule and recap for tone, accuracy and clutter.
 
@@ -115,4 +115,11 @@ Exit: human reads every insight template, sticker rule and recap for tone, accur
 Exit: human final acceptance.
 
 ## P11 Optional (only if the human asks)
-Private cycle tracking module (local-first, never sent to AI, excluded from sync unless end-to-end encrypted), Glance widgets, adaptive TDEE from weight trend, meal photo recognition, body map muscle selector, supplements checklist, optional Filament hero scenes.
+Human requested completing P11 (2026-12-19):
+- [x] Private cycle tracking module: local-first, stored only in device SharedPreferences, never sent to AI or synced (CycleCalculator + tests + Settings > Privacy > Cycle tracking dialog with estimate disclaimer).
+- [x] Meal photo recognition: AI meal flow supports camera/gallery photo and text description with editable nutrient review.
+- [ ] Glance widgets (current RemoteViews widgets 2x2/4x2/4x3 remain).
+- [ ] Adaptive TDEE from weight trend (needs weight logging).
+- [ ] Body map muscle selector.
+- [ ] Supplements checklist.
+- [ ] Optional Filament hero scenes.

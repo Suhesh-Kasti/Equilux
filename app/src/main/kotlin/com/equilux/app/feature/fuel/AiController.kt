@@ -149,6 +149,15 @@ object AiController {
         )
     }
 
+    suspend fun fetchModels(
+        context: Context,
+        settings: AiSettings,
+        overrideKey: String? = null,
+    ): Result<List<String>> {
+        val key = loadKey(context, overrideKey) ?: return Result.failure(IllegalStateException("Add an API key first."))
+        return entry(context).llmHttpClient().fetchModels(settings.protocol, settings.baseUrl, key)
+    }
+
     suspend fun analyzeMeal(
         context: Context,
         imageBytes: ByteArray?,
@@ -158,28 +167,64 @@ object AiController {
         overrideKey: String? = null,
     ): Result<AnalyzedMeal> {
         val key = loadKey(context, overrideKey)
-        val repo = entry(context).wellnessRepository()
-        val snapshot = repo.snapshot.first()
+        val snapshot = entry(context).wellnessRepository().snapshot.first()
         val today = LocalDate.now().toString()
         val used = if (snapshot.aiSettings.usedDate == today) snapshot.aiSettings.usedToday else 0
         val capReached = used >= snapshot.aiSettings.dailyCap.coerceAtLeast(1)
         val noInput = imageBytes == null && foodDescription.isBlank()
-        if (key == null || capReached || noInput) {
-            val message = when {
-                key == null -> "Add an API key in Settings first."
-                capReached -> "Daily AI request cap reached."
-                else -> "Add a food description or a photo first."
-            }
-            return Result.failure(IllegalStateException(message))
+        val validation = when {
+            key == null -> "Add an API key in Settings first."
+            capReached -> "Daily AI request cap reached."
+            noInput -> "Add a food description or a photo first."
+            else -> null
         }
-        val prompt = buildString {
+        return if (validation != null || key == null) {
+            Result.failure(IllegalStateException(validation ?: "AI unavailable"))
+        } else {
+            val prompt = buildMealPrompt(foodDescription, imageBytes != null)
+            val first = requestMealJson(context, settings, key, prompt, imageBytes, mimeType)
+            val firstMeal = first.getOrNull()?.let(::parseMealResponse)
+            if (firstMeal != null) {
+                Result.success(firstMeal)
+            } else {
+                val retry = if (first.isFailure) {
+                    first
+                } else {
+                    val repairPrompt = "$prompt Your previous answer was not valid JSON. " +
+                        "Return ONLY the required JSON object."
+                    requestMealJson(context, settings, key, repairPrompt, imageBytes, mimeType)
+                }
+                retry.getOrNull()?.let(::parseMealResponse)?.let { Result.success(it) }
+                    ?: Result.failure(
+                        retry.exceptionOrNull()
+                            ?: first.exceptionOrNull()
+                            ?: IllegalStateException("The AI response was not valid JSON. Please retry."),
+                    )
+            }
+        }
+    }
+
+    private fun buildMealPrompt(
+        foodDescription: String,
+        hasImage: Boolean,
+    ): String =
+        buildString {
             append("Return ONLY JSON for this meal: ")
             append(RESPONSE_SCHEMA)
             append(" Quantities in metric units; nutrients are for each item's quantity. Insight: one short sentence. ")
             if (foodDescription.isNotBlank()) append("Food: $foodDescription")
-            if (imageBytes != null) append(" Identify the food in the photo.")
+            if (hasImage) append(" Identify the food in the photo.")
         }
-        val raw = try {
+
+    private suspend fun requestMealJson(
+        context: Context,
+        settings: AiSettings,
+        key: String,
+        prompt: String,
+        imageBytes: ByteArray?,
+        mimeType: String?,
+    ): Result<String> =
+        try {
             withTimeout(45_000) {
                 entry(context).llmHttpClient().chat(
                     protocol = settings.protocol,
@@ -196,12 +241,9 @@ object AiController {
         } catch (_: TimeoutCancellationException) {
             Result.failure(IllegalStateException("AI took too long. Try a shorter description or retry."))
         }
-        return raw.mapCatching { text ->
-            if (text.isBlank()) error("The AI returned an empty answer. Check the model name and try again.")
-            val json = LlmResponseParser.extractJson(text) ?: error("The AI response was not valid JSON.")
-            parseMealJson(json) ?: error("The AI response did not include meal items.")
-        }
-    }
+
+    private fun parseMealResponse(text: String): AnalyzedMeal? =
+        if (text.isBlank()) null else LlmResponseParser.extractJson(text)?.let(::parseMealJson)
 
     suspend fun saveReviewedMeal(
         context: Context,

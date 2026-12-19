@@ -68,6 +68,7 @@ data class AiSettings(
     val dailyCap: Int = 20,
     val usedToday: Int = 0,
     val usedDate: String = "",
+    val consentAccepted: Boolean = false,
 )
 
 @Serializable
