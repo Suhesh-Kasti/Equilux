@@ -126,6 +126,7 @@ class MainViewModel
         fun updateThemeSettings(transform: (ThemeSettings) -> ThemeSettings) {
             viewModelScope.launch {
                 themeSettingsRepository.update(transform)
+                runCatching { WidgetUpdater.refresh(appContext) }
             }
         }
 

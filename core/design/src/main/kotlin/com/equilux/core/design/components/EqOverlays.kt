@@ -188,9 +188,7 @@ fun EqDialog(
             Column(
                 modifier = modifier
                     .fillMaxWidth()
-                    .clip(shape)
-                    .background(colors.surfaceElevated, shape)
-                    .border(1.dp, colors.hairline.copy(alpha = 0.8f), shape)
+                    .eqGlassSurface(shape = shape, elevated = true)
                     .padding(EqSpacing.page),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement
                     .spacedBy(EqSpacing.s),

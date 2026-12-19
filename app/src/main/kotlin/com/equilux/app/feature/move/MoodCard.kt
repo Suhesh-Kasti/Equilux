@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ fun MoodCard(
                 R.string.mood_good,
                 R.string.mood_great,
             ).forEachIndexed { index, label ->
+                val interaction = remember { MutableInteractionSource() }
                 val selected = current?.mood == index + 1
                 val scale by animateFloatAsState(
                     targetValue = if (selected) 1.12f else 1f,
@@ -74,7 +77,10 @@ fun MoodCard(
                     label = "moodFaceScale",
                 )
                 Column(
-                    modifier = Modifier.weight(1f).clickable {
+                    modifier = Modifier.weight(1f).clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                    ) {
                         val entry = MoodEntry(localDate = today, mood = index + 1, energy = index + 1)
                         onUpdateWellness?.invoke { snapshot ->
                             snapshot.copy(moods = snapshot.moods.filterNot { it.localDate == today } + entry)
@@ -110,11 +116,12 @@ fun MoodCard(
                                 center = androidx.compose.ui.geometry
                                     .Offset(size.width * 0.64f, eyeY),
                             )
+                            // y grows downward: positive control offset makes a smile, negative a frown.
                             val smileLift = when (index) {
-                                0 -> 0.2f
-                                1 -> 0.06f
-                                2 -> -0.04f
-                                else -> -0.12f
+                                0 -> -0.14f
+                                1 -> -0.02f
+                                2 -> 0.10f
+                                else -> 0.20f
                             }
                             val mouth = androidx.compose.ui.graphics.Path().apply {
                                 moveTo(size.width * 0.34f, size.height * 0.62f)

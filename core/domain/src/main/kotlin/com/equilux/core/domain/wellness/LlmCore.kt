@@ -12,6 +12,17 @@ data class LlmEndpoint(
 )
 
 object LlmValidator {
+    fun normalizeModelId(model: String): String = model.trim().removePrefix("models/").trim()
+
+    private val localHosts = setOf("localhost", "127.0.0.1", "::1", "10.0.2.2")
+    private val lanPrefixes = listOf("192.168.", "10.")
+    private val private172 = Regex("^172\\.(1[6-9]|2[0-9]|3[01])\\.")
+
+    fun isLocalEndpoint(baseUrl: String): Boolean {
+        val host = runCatching { URI(baseUrl.trim()).host?.lowercase() }.getOrNull() ?: return false
+        return host in localHosts || lanPrefixes.any { host.startsWith(it) } || private172.containsMatchIn(host)
+    }
+
     fun validateEndpoint(
         protocol: String,
         baseUrl: String,

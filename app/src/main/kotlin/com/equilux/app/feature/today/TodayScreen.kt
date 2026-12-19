@@ -1,5 +1,6 @@
 package com.equilux.app.feature.today
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.equilux.app.R
+import com.equilux.app.profile.rememberProfilePhotoBitmap
 import com.equilux.core.design.components.EqBottomSheet
 import com.equilux.core.design.components.EqDialog
 import com.equilux.core.design.components.EqIcon
@@ -481,6 +484,7 @@ private fun TodayInsightItem(
 @Composable
 private fun TodayAvatar(onClick: () -> Unit) {
     val colors = LocalEqColors.current
+    val photo = rememberProfilePhotoBitmap()
     val settingsLabel = stringResource(R.string.today_settings)
     IconButton(
         onClick = onClick,
@@ -490,12 +494,21 @@ private fun TodayAvatar(onClick: () -> Unit) {
             modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.accentContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = EqIcons.Person,
-                contentDescription = null,
-                tint = colors.onAccentContainer,
-                modifier = Modifier.size(EqSizes.iconMedium),
-            )
+            if (photo != null) {
+                Image(
+                    bitmap = photo,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                )
+            } else {
+                Icon(
+                    imageVector = EqIcons.Person,
+                    contentDescription = null,
+                    tint = colors.onAccentContainer,
+                    modifier = Modifier.size(EqSizes.iconMedium),
+                )
+            }
         }
     }
 }

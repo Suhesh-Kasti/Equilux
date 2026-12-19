@@ -11,6 +11,7 @@ import com.equilux.app.MainActivity
 import com.equilux.app.R
 import com.equilux.core.domain.data.ProfileRepository
 import com.equilux.core.domain.data.StepDayRepository
+import com.equilux.core.domain.preferences.ThemeMode
 import com.equilux.core.domain.preferences.ThemeSettingsRepository
 import com.equilux.core.domain.wellness.WellnessRepository
 import com.equilux.core.domain.wellness.sleepMinutes
@@ -55,6 +56,21 @@ object WidgetUpdater {
         val kcal = meals.sumOf { it.kcal }
         val kcalGoal = (profile?.kcalTarget ?: 2000.0).toInt().coerceAtLeast(1)
         val settings = entry.themeSettingsRepository().settings.first()
+        val dark = when (settings.themeMode) {
+            ThemeMode.DARK -> {
+                true
+            }
+
+            ThemeMode.SYSTEM -> {
+                val nightMode = context.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK
+                nightMode == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            }
+
+            else -> {
+                false
+            }
+        }
         val accent = when (settings.themePack.name) {
             "PEACH" -> 0xFFE07A5F.toInt()
             "MINT" -> 0xFF3FA796.toInt()
@@ -74,6 +90,7 @@ object WidgetUpdater {
             putInt("stepsPct", (steps * 100 / goal.coerceAtLeast(1)).coerceIn(0, 100))
             putInt("caloriesPct", (kcal * 100 / kcalGoal).coerceIn(0, 100))
             putInt("accent", accent)
+            putBoolean("dark", dark)
         }
         EquiluxWidgetProvider.updateAll(context)
     }
@@ -132,7 +149,20 @@ open class EquiluxWidgetProvider : AppWidgetProvider() {
             }
             val prefs = context.getSharedPreferences("equilux_widget", Context.MODE_PRIVATE)
             val accent = prefs.getInt("accent", 0xFF2E9E6B.toInt())
+            val dark = prefs.getBoolean("dark", false)
             val views = RemoteViews(context.packageName, layout)
+            views.setInt(
+                R.id.widget_root,
+                "setBackgroundResource",
+                if (dark) R.drawable.widget_background_dark else R.drawable.widget_background,
+            )
+            val ink = if (dark) 0xFFF2F4FA.toInt() else 0xFF1B1B2F.toInt()
+            val muted = if (dark) 0xFFA8AAB8.toInt() else 0xFF5A5A66.toInt()
+            val subtle = if (dark) 0xFFA8AAB8.toInt() else 0xFF72727E.toInt()
+            views.setTextColor(R.id.widget_title, muted)
+            views.setTextColor(R.id.widget_steps, ink)
+            views.setTextColor(R.id.widget_steps_label, subtle)
+            views.setTextColor(R.id.widget_calories, ink)
             views.setTextViewText(R.id.widget_steps, prefs.getString("steps", "0 / 8000"))
             views.setTextViewText(R.id.widget_calories, prefs.getString("calories", "0 kcal"))
             runCatching {
@@ -166,9 +196,36 @@ open class EquiluxWidgetProvider : AppWidgetProvider() {
                 )
             }
             runCatching {
-                views.setTextViewText(R.id.widget_water, prefs.getString("water", "0.0 L water"))
-                views.setTextViewText(R.id.widget_sleep, prefs.getString("sleep", "No sleep"))
-                views.setTextViewText(R.id.widget_workout, prefs.getString("workout", "No active workout"))
+                if (layout != R.layout.widget_small) {
+                    views.setTextColor(R.id.widget_calories_label, subtle)
+                    views.setTextViewText(R.id.widget_water, prefs.getString("water", "0.0 L water"))
+                    views.setTextViewText(R.id.widget_sleep, prefs.getString("sleep", "No sleep"))
+                    views.setTextColor(R.id.widget_water, ink)
+                    views.setTextColor(R.id.widget_sleep, ink)
+                }
+                if (layout == R.layout.widget_large) {
+                    views.setTextViewText(R.id.widget_workout, prefs.getString("workout", "No active workout"))
+                    views.setTextColor(R.id.widget_workout, ink)
+                }
+                if (dark && layout != R.layout.widget_small) {
+                    views.setInt(R.id.widget_inner_1, "setBackgroundResource", R.drawable.widget_inner_dark)
+                    views.setInt(R.id.widget_inner_2, "setBackgroundResource", R.drawable.widget_inner_dark)
+                    if (layout == R.layout.widget_large) {
+                        views.setInt(R.id.widget_inner_3, "setBackgroundResource", R.drawable.widget_inner_dark)
+                    }
+                }
+                views.setColorStateList(
+                    R.id.widget_steps_progress,
+                    "setProgressBackgroundTintList",
+                    android.content.res.ColorStateList
+                        .valueOf(if (dark) 0x33FFFFFF else 0x1F1B1B2F),
+                )
+                views.setColorStateList(
+                    R.id.widget_calories_progress,
+                    "setProgressBackgroundTintList",
+                    android.content.res.ColorStateList
+                        .valueOf(if (dark) 0x33FFFFFF else 0x1F1B1B2F),
+                )
             }
             val open = Intent(context, MainActivity::class.java)
             val pending = android.app.PendingIntent.getActivity(

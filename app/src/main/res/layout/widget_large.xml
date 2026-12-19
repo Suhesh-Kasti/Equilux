@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseCompoundDrawables,NestedWeights"
+<LinearLayout android:id="@+id/widget_root" xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools" tools:ignore="UseCompoundDrawables,NestedWeights"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/widget_background" android:orientation="vertical" android:padding="16dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -12,7 +12,7 @@
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:layout_marginTop="10dp" android:orientation="horizontal" android:baselineAligned="false">
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        <LinearLayout android:id="@+id/widget_inner_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
             android:layout_marginEnd="6dp" android:background="@drawable/widget_inner" android:orientation="vertical" android:padding="12dp">
             <TextView android:id="@+id/widget_steps" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="@string/widget_zero_steps" android:textColor="#FF1B1B2F" android:textSize="26sp" android:textStyle="bold" />
@@ -22,11 +22,11 @@
                 android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="7dp"
                 android:max="100" android:progress="0" />
         </LinearLayout>
-        <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+        <LinearLayout android:id="@+id/widget_inner_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
             android:layout_marginStart="6dp" android:background="@drawable/widget_inner" android:orientation="vertical" android:padding="12dp">
             <TextView android:id="@+id/widget_calories" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="@string/widget_zero_calories" android:textColor="#FF1B1B2F" android:textSize="20sp" android:textStyle="bold" />
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            <TextView android:id="@+id/widget_calories_label" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:text="@string/widget_calories_label" android:textColor="#FF72727E" android:textSize="11sp" />
             <ProgressBar android:id="@+id/widget_calories_progress" style="?android:attr/progressBarStyleHorizontal" android:progressDrawable="@drawable/widget_progress"
                 android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="7dp"
@@ -46,7 +46,7 @@
             android:layout_weight="1" android:layout_marginStart="6dp" android:text="@string/widget_zero_sleep"
             android:textColor="#FF1B1B2F" android:textSize="13sp" />
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+    <LinearLayout android:id="@+id/widget_inner_3" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="8dp" android:background="@drawable/widget_inner" android:orientation="horizontal"
         android:baselineAligned="false" android:gravity="center_vertical" android:padding="8dp">
         <ImageView android:id="@+id/widget_workout_icon" android:layout_width="16dp" android:layout_height="16dp"

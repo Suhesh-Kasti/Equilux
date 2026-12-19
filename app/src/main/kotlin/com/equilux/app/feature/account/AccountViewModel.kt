@@ -1,7 +1,10 @@
 package com.equilux.app.feature.account
 
+import android.content.Context
+import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.equilux.app.profile.ProfilePhotoStore
 import com.equilux.core.domain.account.AuthRepository
 import com.equilux.core.domain.account.AuthResult
 import com.equilux.core.domain.account.AuthSession
@@ -11,6 +14,7 @@ import com.equilux.core.domain.data.ProfileRepository
 import com.equilux.core.domain.sync.SyncEngine
 import com.equilux.core.domain.sync.SyncResult
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +31,7 @@ class AccountViewModel
         private val onboardingRepository: OnboardingRepository,
         private val profileRepository: ProfileRepository,
         private val syncEngine: SyncEngine,
+        @ApplicationContext private val appContext: Context,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(AccountUiState())
         val uiState: StateFlow<AccountUiState> = _uiState.asStateFlow()
@@ -83,8 +88,40 @@ class AccountViewModel
             nonce: String,
         ) {
             if (_uiState.value.busy) return
-            authenticate { authRepository.signInWithGoogle(idToken, nonce) }
+            val picture = extractGooglePicture(idToken)
+            viewModelScope.launch {
+                _uiState.value = _uiState.value.copy(busy = true, error = null, notice = null)
+                when (val result = authRepository.signInWithGoogle(idToken, nonce)) {
+                    is AuthResult.Success -> {
+                        if (picture != null) {
+                            ProfilePhotoStore.saveGooglePhotoUrl(appContext, picture)
+                            runCatching { ProfilePhotoStore.downloadGooglePhoto(appContext, picture) }
+                        }
+                        finishSignIn(result.value)
+                    }
+
+                    is AuthResult.Failure -> {
+                        _uiState.value = _uiState.value.copy(busy = false, error = result.message)
+                    }
+                }
+            }
         }
+
+        private fun extractGooglePicture(idToken: String): String? =
+            idToken
+                .split(".")
+                .takeIf { it.size >= 2 }
+                ?.get(1)
+                ?.let { part ->
+                    runCatching {
+                        val bytes = Base64.decode(part, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
+                        val payload = String(bytes, Charsets.UTF_8)
+                        org.json
+                            .JSONObject(payload)
+                            .optString("picture")
+                            .takeIf { it.startsWith("https://") }
+                    }.getOrNull()
+                }
 
         fun signUpWithPassword(
             email: String,

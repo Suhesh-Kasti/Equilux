@@ -37,6 +37,7 @@ import com.equilux.app.BuildConfig
 import com.equilux.app.R
 import com.equilux.core.design.components.PillChip
 import com.equilux.core.design.components.PrimaryPillButton
+import com.equilux.core.design.surface.eqGlassSurface
 import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
@@ -80,8 +81,7 @@ private fun UpdateDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(colors.surfaceElevated)
+                    .eqGlassSurface(shape = RoundedCornerShape(30.dp), elevated = true)
                     .verticalScroll(rememberScrollState())
                     .testTag("update_dialog"),
             ) {

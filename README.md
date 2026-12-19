@@ -4,7 +4,7 @@
 
 Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.3
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.4
 
 ## Features
 
@@ -75,18 +75,20 @@ A different signing key (for example an APK signed on a different machine or CI 
 
 ## AI provider setup
 
-Open **Settings > AI provider** in the app:
+Open **Settings > AI provider** in the app. Current model presets (December 2026):
 
-| Provider | Base URL | Example model |
-|---|---|---|
-| Gemini (free tier, OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
-| OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
-| Anthropic | `https://api.anthropic.com` | `claude-3-5-haiku-latest` |
-| DeepSeek/OpenRouter/local OpenAI-compatible | provider base URL | provider model |
+| Provider | Base URL | Default model | Other suggested models |
+|---|---|---|---|
+| Gemini (OpenAI-compatible) | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-4-hydrogen` | `gemini-4-carbon`, `gemini-4-neon`, `gemini-3.8-flash`, `gemini-3.5-flash-lite` |
+| OpenAI | `https://api.openai.com/v1` | `gpt-6-luna` | `gpt-6.1-terra`, `gpt-6.2-sol`, `gpt-6.3-astra` |
+| Anthropic | `https://api.anthropic.com` | `claude-haiku-5-5` | `claude-sonnet-5-5`, `claude-opus-5-5` |
+| Local AI (Ollama/LM Studio) | `http://127.0.0.1:11434/v1` or `http://<LAN-IP>:11434/v1` | `llama3.2` (editable) | loaded from your server |
+| DeepSeek/OpenRouter/custom | provider base URL | provider model | loaded from provider |
 
-- API keys are stored only in the Android Keystore-backed `SecretStore` and are never synced or included in exports.
-- Use **Models** to load available models from the provider, **Test connection** to verify, and confirm the estimates consent toggle before saving.
-- AI meal analysis returns a fixed JSON nutrition schema; values are estimates and can be edited per item before saving.
+- API keys are stored only in the Android Keystore-backed `SecretStore` and are never synced or included in exports. Local/LAN servers may leave the key blank.
+- Switching provider clears the previous provider's model list and resets to that provider's default; **Models** loads chat models only, filters provider mismatches and normalizes `models/` prefixes. **Test connection** reports the model being tested and clear URL/key/model errors. Confirm the estimates consent toggle before saving.
+- AI meal analysis returns a fixed JSON nutrition schema with one automatic repair retry; values are estimates and can be edited per item before saving.
+- **No on-device model download:** as of December 2026 there is no established small open-weight model trained specifically for reliable food-calorie/macronutrient estimation from photos that can be downloaded and run safely in-app. Equilux therefore keeps cloud providers and optional local Ollama/LM Studio endpoints instead of shipping a large, slow model that would use RAM and battery.
 
 ## Health Connect and permissions
 

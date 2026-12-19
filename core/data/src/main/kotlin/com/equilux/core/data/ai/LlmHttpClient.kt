@@ -39,12 +39,14 @@ class LlmHttpClient {
         withContext(Dispatchers.IO) {
             val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = true).getOrNull()
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid AI endpoint"))
-            if (apiKey.isBlank() || model.isBlank()) {
+            val cleanModel = LlmValidator.normalizeModelId(model)
+            val local = LlmValidator.isLocalEndpoint(baseUrl)
+            if (cleanModel.isBlank() || (apiKey.isBlank() && !local)) {
                 return@withContext Result.failure(IllegalArgumentException("Add your API key and model"))
             }
             val body = if (endpoint.protocol == "anthropic") {
                 buildJsonObject {
-                    put("model", model)
+                    put("model", cleanModel)
                     put("max_tokens", maxTokens)
                     put("system", LlmResponseParser.redact(systemPrompt))
                     put(
@@ -64,11 +66,11 @@ class LlmHttpClient {
                 }
             } else {
                 buildJsonObject {
-                    put("model", model)
+                    put("model", cleanModel)
                     put("temperature", 0.1)
                     put("max_tokens", maxTokens)
                     if (endpoint.chatUrl.contains("generativelanguage.googleapis.com") ||
-                        model.contains("gemini", true)
+                        cleanModel.contains("gemini", true)
                     ) {
                         put("reasoning_effort", "none")
                         put("thinking", buildJsonObject { put("type", "disabled") })
@@ -125,17 +127,24 @@ class LlmHttpClient {
         withContext(Dispatchers.IO) {
             val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = true).getOrNull()
                 ?: return@withContext Result.failure(IllegalArgumentException("Invalid AI endpoint"))
-            if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("Add an API key first."))
+            val local = LlmValidator.isLocalEndpoint(baseUrl)
+            if (apiKey.isBlank() && !local) {
+                return@withContext Result.failure(IllegalArgumentException("Add an API key first."))
+            }
             runCatching {
                 val connection = (URL(endpoint.modelsUrl).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     connectTimeout = 15000
                     readTimeout = 25000
-                    if (endpoint.protocol == "anthropic") {
-                        setRequestProperty("x-api-key", apiKey)
+                    if (apiKey.isNotBlank()) {
+                        if (endpoint.protocol == "anthropic") {
+                            setRequestProperty("x-api-key", apiKey)
+                            setRequestProperty("anthropic-version", "2023-06-01")
+                        } else {
+                            setRequestProperty("Authorization", "Bearer $apiKey")
+                        }
+                    } else if (endpoint.protocol == "anthropic") {
                         setRequestProperty("anthropic-version", "2023-06-01")
-                    } else {
-                        setRequestProperty("Authorization", "Bearer $apiKey")
                     }
                 }
                 try {
@@ -148,9 +157,10 @@ class LlmHttpClient {
                     root["data"]
                         ?.jsonArray
                         ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
-                        ?.filter { it.isNotBlank() }
+                        ?.map { LlmValidator.normalizeModelId(it) }
+                        ?.filter { it.isNotBlank() && !isNonChatModel(it) }
                         ?.distinct()
-                        ?.take(40)
+                        ?.take(60)
                         .orEmpty()
                 } finally {
                     connection.disconnect()
@@ -158,10 +168,34 @@ class LlmHttpClient {
             }
         }
 
+    private fun isNonChatModel(id: String): Boolean {
+        val lower = id.lowercase()
+        val blocked = listOf(
+            "embedding",
+            "embed",
+            "tts",
+            "image",
+            "imagen",
+            "veo",
+            "audio",
+            "live",
+            "realtime",
+            "transcribe",
+            "whisper",
+            "speech",
+            "robotics",
+            "computer-use",
+            "deep-research",
+            "native-audio",
+            "search-preview",
+        )
+        return blocked.any { lower.contains(it) }
+    }
+
     private fun friendlyHttpError(code: Int): String =
         when (code) {
             401, 403 -> "Check your API key in AI settings."
-            404 -> "Model or endpoint not found. Check AI settings."
+            404 -> "Model or endpoint not found (404). Tap Models and choose one, or check the base URL."
             408 -> "AI request timed out. Please retry."
             429 -> "AI rate limit reached. Wait a moment and try again."
             in 500..599 -> "AI provider is busy right now (HTTP $code). Try again shortly."
@@ -245,11 +279,15 @@ class LlmHttpClient {
                 readTimeout = 60000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json")
-                if (protocol == "anthropic") {
-                    setRequestProperty("x-api-key", apiKey)
+                if (apiKey.isNotBlank()) {
+                    if (protocol == "anthropic") {
+                        setRequestProperty("x-api-key", apiKey)
+                        setRequestProperty("anthropic-version", "2023-06-01")
+                    } else {
+                        setRequestProperty("Authorization", "Bearer $apiKey")
+                    }
+                } else if (protocol == "anthropic") {
                     setRequestProperty("anthropic-version", "2023-06-01")
-                } else {
-                    setRequestProperty("Authorization", "Bearer $apiKey")
                 }
             }
             try {

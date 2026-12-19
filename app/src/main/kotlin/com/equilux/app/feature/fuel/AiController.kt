@@ -7,6 +7,7 @@ import com.equilux.core.domain.ids.Ids
 import com.equilux.core.domain.security.SecretStore
 import com.equilux.core.domain.wellness.AiSettings
 import com.equilux.core.domain.wellness.LlmResponseParser
+import com.equilux.core.domain.wellness.LlmValidator
 import com.equilux.core.domain.wellness.MealEntry
 import com.equilux.core.domain.wellness.WellnessRepository
 import dagger.hilt.EntryPoint
@@ -122,31 +123,41 @@ object AiController {
 
     private suspend fun loadKey(
         context: Context,
+        baseUrl: String,
         overrideKey: String? = null,
-    ): String? =
-        overrideKey?.trim()?.takeIf { it.isNotBlank() }
+    ): String? {
+        val stored = overrideKey?.trim()?.takeIf { it.isNotBlank() }
             ?: entry(context)
                 .secretStore()
                 .get(KEY_NAME)
                 ?.decodeToString()
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
+        return stored ?: if (LlmValidator.isLocalEndpoint(baseUrl)) "" else null
+    }
 
     suspend fun testConnection(
         context: Context,
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<String> {
-        val key = loadKey(context, overrideKey) ?: return Result.failure(IllegalStateException("Add an API key first."))
-        return entry(context).llmHttpClient().chat(
-            protocol = settings.protocol,
-            baseUrl = settings.baseUrl,
-            apiKey = key,
-            model = settings.model,
-            systemPrompt = "Reply with JSON only.",
-            userPrompt = "Return {\"ok\":true}",
-            maxTokens = 16,
-        )
+        val key = loadKey(context, settings.baseUrl, overrideKey)
+        val model = LlmValidator.normalizeModelId(settings.model)
+        return when {
+            key == null -> Result.failure(IllegalStateException("Add an API key first."))
+
+            model.isBlank() -> Result.failure(IllegalStateException("Add a model name first."))
+
+            else -> entry(context).llmHttpClient().chat(
+                protocol = settings.protocol,
+                baseUrl = settings.baseUrl,
+                apiKey = key,
+                model = model,
+                systemPrompt = "Reply with one short word.",
+                userPrompt = "Reply with OK.",
+                maxTokens = 24,
+            )
+        }
     }
 
     suspend fun fetchModels(
@@ -154,7 +165,8 @@ object AiController {
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<List<String>> {
-        val key = loadKey(context, overrideKey) ?: return Result.failure(IllegalStateException("Add an API key first."))
+        val key = loadKey(context, settings.baseUrl, overrideKey)
+            ?: return Result.failure(IllegalStateException("Add an API key first."))
         return entry(context).llmHttpClient().fetchModels(settings.protocol, settings.baseUrl, key)
     }
 
@@ -166,7 +178,7 @@ object AiController {
         settings: AiSettings,
         overrideKey: String? = null,
     ): Result<AnalyzedMeal> {
-        val key = loadKey(context, overrideKey)
+        val key = loadKey(context, settings.baseUrl, overrideKey)
         val snapshot = entry(context).wellnessRepository().snapshot.first()
         val today = LocalDate.now().toString()
         val used = if (snapshot.aiSettings.usedDate == today) snapshot.aiSettings.usedToday else 0

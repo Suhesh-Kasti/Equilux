@@ -722,4 +722,14 @@
     <string name="cycle_disclaimer">Estimate only, not medical advice or contraception.</string>
     <string name="settings_cycle_row">Cycle tracking</string>
     <string name="settings_cycle_subtitle">Private estimate stored only on this phone</string>
+    <string name="settings_photo_title">Today photo</string>
+    <string name="settings_photo_row">Profile photo</string>
+    <string name="settings_photo_subtitle">Shown on the Today tab. Choose a photo or use your synced Google photo.</string>
+    <string name="settings_photo_active">Showing on the Today tab</string>
+    <string name="settings_photo_choose">Choose photo</string>
+    <string name="settings_photo_google">Use Google photo</string>
+    <string name="settings_photo_remove">Remove</string>
+    <string name="fuel_ai_preset_local">Local AI</string>
+    <string name="fuel_ai_local_help">Local AI: Ollama, LM Studio or another OpenAI-compatible server on this phone or your Wi-Fi network. Use http://127.0.0.1:11434/v1 for on-device Ollama, or your computer IP like http://192.168.1.20:11434/v1. API key can stay blank if your server does not need one.</string>
+    <string name="fuel_ai_suggested">Suggested current models</string>
 </resources>

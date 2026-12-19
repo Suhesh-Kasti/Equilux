@@ -76,6 +76,7 @@ fun SettingsScreen(
         }
         item { AppearanceGroup(settings, onUpdateSettings, onSelectIconLook, horizontal, profile?.sex) }
         item { ProfileSettingsGroup(settings, onUpdateSettings, horizontal, profile, onEditProfile) }
+        item { ProfilePhotoCard(modifier = horizontal) }
         item { WallpaperSettingsGroup(settings = settings, modifier = horizontal, viewModel = wallpaperViewModel) }
         item {
             AccountSettingsGroup(

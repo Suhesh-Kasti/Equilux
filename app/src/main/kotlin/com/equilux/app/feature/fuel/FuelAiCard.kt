@@ -38,6 +38,7 @@ import com.equilux.core.domain.wellness.AiSettings
 import com.equilux.core.domain.wellness.LlmValidator
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import kotlinx.coroutines.launch
+import java.net.URI
 import java.time.LocalDate
 
 @Composable
@@ -119,10 +120,11 @@ private fun AiSettingsSheet(
     LaunchedEffect(Unit) {
         if (AiController.hasApiKey(context)) status = "Key saved securely"
     }
+    val suggested = remember(preset) { suggestedModels(preset) }
     val current = initial.copy(
         protocol = protocol,
         baseUrl = baseUrl.trim().trimEnd('/'),
-        model = model.trim(),
+        model = LlmValidator.normalizeModelId(model),
         dailyCap = (capText.toIntOrNull() ?: 20).coerceIn(1, 100),
     )
     EqBottomSheet(visible = true, onDismiss = onDismiss, title = stringResource(R.string.fuel_ai_edit)) {
@@ -135,6 +137,8 @@ private fun AiSettingsSheet(
                     protocol = defaults.protocol
                     baseUrl = defaults.baseUrl
                     model = defaults.model
+                    models = emptyList()
+                    status = ""
                 },
             )
             if (preset == "gemini") {
@@ -143,17 +147,27 @@ private fun AiSettingsSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.secondaryText,
                 )
+            } else if (preset == "local") {
+                Text(
+                    stringResource(R.string.fuel_ai_local_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                )
             }
             AiConsentModelsSection(
                 consent = consent,
                 onConsentChange = { consent = !consent },
+                suggested = suggested,
                 models = models,
                 selectedModel = model,
                 onSelectModel = { model = it },
             )
             AiEndpointFields(
                 baseUrl = baseUrl,
-                onBaseUrl = { baseUrl = it },
+                onBaseUrl = {
+                    baseUrl = it
+                    models = emptyList()
+                },
                 model = model,
                 onModel = { model = it },
                 apiKey = apiKey,
@@ -176,12 +190,13 @@ private fun AiSettingsSheet(
                 model = model,
                 onModelChange = { model = it },
                 onModelsLoaded = { models = it },
+                preferredModels = suggested,
                 onStatusChange = { status = it },
             )
             PrimaryPillButton(
                 text = stringResource(R.string.fuel_ai_save),
                 onClick = {
-                    val allowedLocal = baseUrl.startsWith("http://localhost") || baseUrl.startsWith("http://127.0.0.1")
+                    val allowedLocal = LlmValidator.isLocalEndpoint(baseUrl)
                     val endpoint = LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal)
                     if (endpoint.isFailure) {
                         status = endpoint.exceptionOrNull()?.message ?: "Invalid AI settings"
@@ -259,6 +274,7 @@ private fun AiEndpointFields(
 private fun AiConsentModelsSection(
     consent: Boolean,
     onConsentChange: () -> Unit,
+    suggested: List<String>,
     models: List<String>,
     selectedModel: String,
     onSelectModel: (String) -> Unit,
@@ -269,12 +285,32 @@ private fun AiConsentModelsSection(
         onClick = onConsentChange,
         modifier = Modifier.testTag("fuel_ai_consent"),
     )
+    if (suggested.isNotEmpty()) {
+        Text(
+            text = stringResource(R.string.fuel_ai_suggested),
+            style = MaterialTheme.typography.labelMedium,
+            color = LocalEqColors.current.secondaryText,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+        ) {
+            suggested.forEach { option ->
+                PillChip(
+                    text = option,
+                    selected = selectedModel == option,
+                    onClick = { onSelectModel(option) },
+                    modifier = Modifier.testTag("fuel_ai_suggested_$option"),
+                )
+            }
+        }
+    }
     if (models.isNotEmpty()) {
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
         ) {
-            models.take(12).forEach { option ->
+            models.take(20).forEach { option ->
                 PillChip(text = option, selected = selectedModel == option, onClick = { onSelectModel(option) })
             }
         }
@@ -294,13 +330,14 @@ private fun AiConnectionActions(
     model: String,
     onModelChange: (String) -> Unit,
     onModelsLoaded: (List<String>) -> Unit,
+    preferredModels: List<String>,
     onStatusChange: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     fun validEndpoint(): Boolean {
-        val allowedLocal = baseUrl.startsWith("http://localhost") || baseUrl.startsWith("http://127.0.0.1")
+        val allowedLocal = LlmValidator.isLocalEndpoint(baseUrl)
         return LlmValidator.validateEndpoint(protocol, baseUrl, allowInsecureLocal = allowedLocal).isSuccess
     }
     Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
@@ -316,13 +353,20 @@ private fun AiConnectionActions(
                         } else {
                             AiController.fetchModels(context, current, apiKey.ifBlank { null })
                         }
-                        val list = result.getOrNull().orEmpty()
-                        if (list.isEmpty()) {
-                            onStatusChange(result.exceptionOrNull()?.message ?: "No models returned")
+                        val filtered = filterModelsForProvider(result.getOrNull().orEmpty(), protocol, baseUrl)
+                        if (filtered.isEmpty()) {
+                            onStatusChange(
+                                result.exceptionOrNull()?.message ?: "No chat models returned. Enter a model name.",
+                            )
                         } else {
-                            onModelsLoaded(list)
-                            if (model.isBlank()) onModelChange(list.first())
-                            onStatusChange("${list.size} models found")
+                            onModelsLoaded(filtered)
+                            val next = if (model.isBlank() || model !in filtered) {
+                                preferredModels.firstOrNull { it in filtered } ?: filtered.first()
+                            } else {
+                                model
+                            }
+                            if (next != model) onModelChange(next)
+                            onStatusChange("${filtered.size} chat models found")
                         }
                         onLoadingModelsChange(false)
                     }
@@ -334,23 +378,30 @@ private fun AiConnectionActions(
             text = stringResource(if (busy) R.string.fuel_ai_testing else R.string.fuel_ai_test),
             onClick = {
                 if (!busy) {
-                    onBusyChange(true)
-                    onStatusChange("")
-                    scope.launch {
-                        val result = if (!validEndpoint()) {
-                            Result.failure(IllegalArgumentException("Invalid URL"))
-                        } else {
-                            AiController.testConnection(context, current, apiKey.ifBlank { null })
+                    when {
+                        !validEndpoint() -> {
+                            onStatusChange("Check the base URL for this provider.")
                         }
-                        onStatusChange(
-                            if (result.isSuccess) {
-                                "Connection works"
-                            } else {
-                                result.exceptionOrNull()?.message
-                                    ?: "Connection failed"
-                            },
-                        )
-                        onBusyChange(false)
+
+                        current.model.isBlank() -> {
+                            onStatusChange("Add or choose a model first.")
+                        }
+
+                        else -> {
+                            onBusyChange(true)
+                            onStatusChange("")
+                            scope.launch {
+                                val result = AiController.testConnection(context, current, apiKey.ifBlank { null })
+                                onStatusChange(
+                                    if (result.isSuccess) {
+                                        "Connection works with ${current.model}"
+                                    } else {
+                                        result.exceptionOrNull()?.message ?: "Connection failed"
+                                    },
+                                )
+                                onBusyChange(false)
+                            }
+                        }
                     }
                 }
             },
@@ -364,24 +415,41 @@ private fun ProviderPresets(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
-        PillChip(text = stringResource(R.string.fuel_ai_preset_gemini), selected = selected == "gemini", onClick = {
-            onSelect("gemini")
-        }, modifier = Modifier.testTag("fuel_ai_preset_gemini"))
-        PillChip(text = stringResource(R.string.fuel_ai_preset_openai), selected = selected == "openai", onClick = {
-            onSelect("openai")
-        }, modifier = Modifier.testTag("fuel_ai_preset_openai"))
-        PillChip(
-            text = stringResource(R.string.fuel_ai_preset_anthropic),
-            selected = selected == "anthropic",
-            onClick = { onSelect("anthropic") },
-            modifier = Modifier.testTag("fuel_ai_preset_anthropic"),
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
+            PillChip(
+                text = stringResource(R.string.fuel_ai_preset_gemini),
+                selected = selected == "gemini",
+                onClick = { onSelect("gemini") },
+                modifier = Modifier.testTag("fuel_ai_preset_gemini"),
+            )
+            PillChip(
+                text = stringResource(R.string.fuel_ai_preset_openai),
+                selected = selected == "openai",
+                onClick = { onSelect("openai") },
+                modifier = Modifier.testTag("fuel_ai_preset_openai"),
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
+            PillChip(
+                text = stringResource(R.string.fuel_ai_preset_anthropic),
+                selected = selected == "anthropic",
+                onClick = { onSelect("anthropic") },
+                modifier = Modifier.testTag("fuel_ai_preset_anthropic"),
+            )
+            PillChip(
+                text = stringResource(R.string.fuel_ai_preset_local),
+                selected = selected == "local",
+                onClick = { onSelect("local") },
+                modifier = Modifier.testTag("fuel_ai_preset_local"),
+            )
+        }
     }
 }
 
 private fun presetFor(settings: AiSettings): String =
     when {
+        LlmValidator.isLocalEndpoint(settings.baseUrl) -> "local"
         settings.baseUrl.contains("generativelanguage.googleapis.com") -> "gemini"
         settings.protocol == "anthropic" -> "anthropic"
         else -> "openai"
@@ -398,10 +466,54 @@ private fun presetDefaults(key: String): PresetDefaults =
         "gemini" -> PresetDefaults(
             "openai",
             "https://generativelanguage.googleapis.com/v1beta/openai",
-            "gemini-2.5-flash",
+            "gemini-4-hydrogen",
         )
 
-        "anthropic" -> PresetDefaults("anthropic", "https://api.anthropic.com", "claude-3-5-haiku-latest")
+        "anthropic" -> PresetDefaults("anthropic", "https://api.anthropic.com", "claude-haiku-5-5")
 
-        else -> PresetDefaults("openai", "https://api.openai.com/v1", "gpt-4o-mini")
+        "local" -> PresetDefaults("openai", "http://127.0.0.1:11434/v1", "llama3.2")
+
+        else -> PresetDefaults("openai", "https://api.openai.com/v1", "gpt-6-luna")
     }
+
+private fun suggestedModels(preset: String): List<String> =
+    when (preset) {
+        "gemini" -> listOf(
+            "gemini-4-hydrogen",
+            "gemini-4-carbon",
+            "gemini-4-neon",
+            "gemini-3.8-flash",
+            "gemini-3.5-flash-lite",
+        )
+
+        "openai" -> listOf("gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", "gpt-6.3-astra")
+
+        "anthropic" -> listOf("claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5")
+
+        else -> emptyList()
+    }
+
+private fun filterModelsForProvider(
+    models: List<String>,
+    protocol: String,
+    baseUrl: String,
+): List<String> {
+    val host = runCatching { URI(baseUrl.trim()).host?.lowercase() }.getOrNull().orEmpty()
+    return when {
+        host.contains("generativelanguage.googleapis.com") -> {
+            models.filter { it.startsWith("gemini") || it.startsWith("gemma") }
+        }
+
+        protocol == "anthropic" && host.contains("anthropic.com") -> {
+            models.filter { it.startsWith("claude") }
+        }
+
+        host == "api.openai.com" -> {
+            models.filter { it.startsWith("gpt") || it.startsWith("chatgpt") }
+        }
+
+        else -> {
+            models
+        }
+    }
+}
