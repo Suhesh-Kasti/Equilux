@@ -96,6 +96,10 @@ Settings > Health Connect connects read-only access for steps, sleep, workouts, 
 
 Settings > Privacy > Permissions shows live status and actions for notifications, photos, camera, install unknown apps (OTA), exact alarms (pill reminders) and every Health Connect permission. Settings > Privacy > Cycle tracking is a local-only estimate stored in device preferences; it is never synced or sent to AI.
 
+## Signup mode
+
+`server/.env` controls Google signup/login: `SIGNUP_MODE=open` allows any verified Google account to create or sign in (required for public releases; otherwise new users see "Sign-up is not available for this account"), `allowlist` restricts new accounts to `ALLOWED_EMAILS`, and `closed` allows only existing users. Production is currently `open`.
+
 ## OTA server
 
 The production server runs on the Oracle VPS behind Cloudflare Tunnel and Caddy:
