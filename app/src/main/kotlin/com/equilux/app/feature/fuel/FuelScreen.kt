@@ -119,6 +119,49 @@ fun FuelScreen(
                 MealCard(meal = meal, modifier = horizontal.testTag("fuel_meal_card"))
             }
         }
+        if (meals.isNotEmpty()) {
+            item {
+                val fiberTotal = meals.sumOf { it.fiberG }
+                val micros = meals
+                    .flatMap { meal -> meal.micronutrients.entries }
+                    .groupBy({ it.key }, { it.value })
+                    .mapValues { entry -> entry.value.sum() }
+                    .entries
+                    .sortedByDescending { it.value }
+                    .take(5)
+                Column(
+                    modifier = horizontal
+                        .fillMaxWidth()
+                        .eqPanelSurface(shape = RoundedCornerShape(24.dp))
+                        .padding(EqSpacing.m)
+                        .testTag("fuel_nutrients_card"),
+                    verticalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+                ) {
+                    Text(
+                        text = stringResource(R.string.fuel_nutrients_title),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LocalEqColors.current.ink,
+                    )
+                    Text(
+                        text = stringResource(R.string.fuel_fiber_total, fiberTotal.roundToInt()),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LocalEqColors.current.ink,
+                    )
+                    Text(
+                        text = if (micros.isEmpty()) {
+                            stringResource(R.string.fuel_micros_empty)
+                        } else {
+                            micros.joinToString("  ·  ") { (key, value) ->
+                                "${key.replace('_', ' ')} ${String.format(Locale.US, "%.1f", value)}"
+                            }
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalEqColors.current.secondaryText,
+                        modifier = Modifier.testTag("fuel_micronutrients"),
+                    )
+                }
+            }
+        }
         item {
             Text(
                 text = stringResource(R.string.fuel_insights_day_title),

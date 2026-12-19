@@ -103,7 +103,7 @@ Exit: scan five real products, use every notification action, reboot test, pill 
 Exit: human reads every insight template, sticker rule and recap for tone, accuracy and clutter.
 
 ## P10 Hardening, performance, release
-- [ ] Full docs/security.md section 11 on a release build, results in PROGRESS.md.
+- [ ] Full docs/security.md section 11 on a release build, results in PROGRESS.md. (Partial: release manifest/build checks and static analysis run in 1.0.5; rooted-device DB/secret/log checks and server rules rerun still pending.)
 - [ ] Baseline profiles refreshed, R8 full, size and memory budgets, macrobenchmarks for all main journeys in Liquid style.
 - [ ] 24-hour battery test on the phone, background audit.
 - [ ] Animation polish: remove any flicker, layout jump, double animation, first-frame flash.

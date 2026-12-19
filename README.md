@@ -4,7 +4,7 @@
 
 Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.4
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.5
 
 ## Features
 
