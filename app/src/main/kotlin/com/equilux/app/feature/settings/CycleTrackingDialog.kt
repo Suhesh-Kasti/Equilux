@@ -45,6 +45,7 @@ private const val CYCLE_PREFS = "equilux_cycle_local"
 private const val KEY_START = "last_period_start"
 private const val KEY_CYCLE = "cycle_length"
 private const val KEY_PERIOD = "period_length"
+private const val KEY_STARTS = "period_starts"
 
 @Composable
 fun CycleTrackingDialog(onDismiss: () -> Unit) {
@@ -59,6 +60,8 @@ fun CycleTrackingDialog(onDismiss: () -> Unit) {
     var saved by rememberSaveable { mutableStateOf(prefs.contains(KEY_START)) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var prediction by remember { mutableStateOf<CyclePrediction?>(null) }
+    var startsRaw by rememberSaveable { mutableStateOf(prefs.getString(KEY_STARTS, "").orEmpty()) }
+    val trackedStarts = startsRaw.split(",").filter { it.isNotBlank() }
 
     fun compute() {
         val start = parseDate(startText)
@@ -103,6 +106,48 @@ fun CycleTrackingDialog(onDismiss: () -> Unit) {
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.secondaryText,
                         )
+                    }
+                    item {
+                        PrimaryPillButton(
+                            text = stringResource(R.string.cycle_start_today),
+                            onClick = {
+                                val today = LocalDate.now()
+                                val cycleLength = cycleText.toIntOrNull() ?: 28
+                                val periodLength = periodText.toIntOrNull() ?: 5
+                                val result = CycleCalculator.predict(today, cycleLength, periodLength, today)
+                                if (result == null) {
+                                    error = "Check cycle and period length first."
+                                } else {
+                                    startText = today.toString()
+                                    prediction = result
+                                    saved = true
+                                    error = null
+                                    val dates = (trackedStarts + today.toString()).distinct().takeLast(24)
+                                    startsRaw = dates.joinToString(",")
+                                    prefs.edit {
+                                        putString(KEY_START, today.toString())
+                                        putInt(KEY_CYCLE, cycleLength)
+                                        putInt(KEY_PERIOD, periodLength)
+                                        putString(KEY_STARTS, dates.joinToString(","))
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().testTag("cycle_start_today"),
+                        )
+                    }
+                    if (trackedStarts.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = stringResource(
+                                    R.string.cycle_history_line,
+                                    trackedStarts.size,
+                                    trackedStarts.last(),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.secondaryText,
+                                modifier = Modifier.testTag("cycle_history"),
+                            )
+                        }
                     }
                     item {
                         Column(
@@ -231,3 +276,12 @@ private fun parseDate(text: String): LocalDate? =
     } catch (_: DateTimeParseException) {
         null
     }
+
+fun cycleSummary(context: Context): String? {
+    val prefs = context.applicationContext.getSharedPreferences(CYCLE_PREFS, Context.MODE_PRIVATE)
+    val start = prefs.getString(KEY_START, null)?.let { parseDate(it) }
+    val result = start?.let {
+        CycleCalculator.predict(it, prefs.getInt(KEY_CYCLE, 28), prefs.getInt(KEY_PERIOD, 5), LocalDate.now())
+    }
+    return result?.let { "Day ${it.cycleDay} · ${it.phase.label} · next period ${it.nextPeriodDate}" }
+}

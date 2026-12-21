@@ -25,6 +25,7 @@ object EquiluxNotifications {
     const val ACTION_MEAL_REPLY = "com.equilux.app.action.MEAL_REPLY"
     const val ACTION_START_WORKOUT = "com.equilux.app.action.START_WORKOUT"
     const val ACTION_FINISH_WORKOUT = "com.equilux.app.action.FINISH_WORKOUT"
+    const val ACTION_START_SLEEP = "com.equilux.app.action.START_SLEEP"
     const val KEY_MEAL_REPLY = "meal_reply"
     const val EXTRA_OPEN_AI_MEAL = "open_ai_meal"
 
@@ -134,6 +135,7 @@ object EquiluxNotifications {
         payload: com.equilux.core.domain.wellness.LivePillPayload,
         activeWorkoutName: String? = null,
         accentColor: Int = 0xFF2E9E6B.toInt(),
+        sleepActive: Boolean = false,
     ) {
         ensureChannels(context)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -173,6 +175,12 @@ object EquiluxNotifications {
                 flags,
             )
         }
+        val sleepAction = PendingIntent.getBroadcast(
+            context,
+            9,
+            Intent(context, TodayActionReceiver::class.java).setAction(ACTION_START_SLEEP),
+            flags,
+        )
         val builder = NotificationCompat
             .Builder(context, CHANNEL_LIVE_PILL)
             .setSmallIcon(R.drawable.ic_stat_equilux)
@@ -191,21 +199,18 @@ object EquiluxNotifications {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setShortCriticalText(payload.compact)
             .setRequestPromotedOngoing(true)
-            .addAction(0, context.getString(R.string.notif_live_add_water), addWater)
-            .addAction(0, context.getString(R.string.notif_meal_photo), mealPhoto)
             .addAction(
-                0,
+                R.drawable.ic_notif_dumbbell,
                 context.getString(
-                    if (activeWorkoutName !=
-                        null
-                    ) {
-                        R.string.notif_finish_workout
-                    } else {
-                        R.string.notif_start_workout
-                    },
+                    if (activeWorkoutName != null) R.string.notif_finish_workout else R.string.notif_start_workout,
                 ),
                 workoutAction,
-            )
+            ).addAction(R.drawable.ic_notif_water, context.getString(R.string.notif_live_add_water), addWater)
+            .addAction(
+                R.drawable.ic_notif_moon,
+                context.getString(if (sleepActive) R.string.notif_wake_action else R.string.notif_sleep_action),
+                sleepAction,
+            ).addAction(R.drawable.ic_notif_camera, context.getString(R.string.notif_meal_photo), mealPhoto)
         val started = payload.chronometerStartedAt
         if (started != null) {
             builder.setStyle(NotificationCompat.BigTextStyle().bigText(payload.headline + "\n" + payload.summary))

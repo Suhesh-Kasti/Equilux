@@ -45,7 +45,7 @@ fun SleepLogCard(
     modifier: Modifier = Modifier,
 ) {
     val today = LocalDate.now().toString()
-    val latest = wellness.sleep.lastOrNull { it.localDate == today } ?: wellness.sleep.lastOrNull()
+    val latest = wellness.sleep.lastOrNull { it.localDate == today }
     var sheetOpen by rememberSaveable { mutableStateOf(false) }
     SleepLogCardBody(
         latest = latest,

@@ -9,6 +9,7 @@ import com.equilux.core.domain.data.ProfileRepository
 import com.equilux.core.domain.data.StepDayRepository
 import com.equilux.core.domain.ids.Ids
 import com.equilux.core.domain.wellness.MealEntry
+import com.equilux.core.domain.wellness.SleepEntry
 import com.equilux.core.domain.wellness.WellnessRepository
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import com.equilux.core.domain.wellness.WorkoutEntry
@@ -20,7 +21,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import kotlin.math.max
 
 @EntryPoint
@@ -78,19 +81,51 @@ class TodayActionReceiver : BroadcastReceiver() {
                     }
 
                     EquiluxNotifications.ACTION_START_WORKOUT -> {
-                        val startedAt = System.currentTimeMillis()
-                        wellness.update { snapshot ->
-                            if (snapshot.activeWorkoutStartedAt != null) {
-                                snapshot
+                        val snapshot = wellness.snapshot.first()
+                        val planName = snapshot.plans
+                            .firstOrNull { it.weekday == LocalDate.now().dayOfWeek.value && !it.restDay }
+                            ?.name
+                            ?.takeIf { it.isNotBlank() }
+                            ?: "Workout"
+                        val startedAt = snapshot.activeWorkoutStartedAt ?: System.currentTimeMillis()
+                        val workoutName = snapshot.activeWorkoutName ?: planName
+                        wellness.update { current ->
+                            if (current.activeWorkoutStartedAt != null) {
+                                current
                             } else {
-                                snapshot.copy(
+                                current.copy(
                                     activeWorkoutId = Ids.newId(),
                                     activeWorkoutStartedAt = startedAt,
-                                    activeWorkoutName = "Workout",
+                                    activeWorkoutName = workoutName,
                                 )
                             }
                         }
-                        WorkoutNotifications.start(context, "Workout", startedAt)
+                        WorkoutNotifications.start(context, workoutName, startedAt)
+                    }
+
+                    EquiluxNotifications.ACTION_START_SLEEP -> {
+                        val snapshot = wellness.snapshot.first()
+                        val startedAt = snapshot.sleepStartedAt
+                        if (startedAt == null) {
+                            wellness.update { it.copy(sleepStartedAt = System.currentTimeMillis()) }
+                        } else {
+                            val zone = ZoneId.systemDefault()
+                            val start = Instant.ofEpochMilli(startedAt).atZone(zone)
+                            val end = Instant.ofEpochMilli(System.currentTimeMillis()).atZone(zone)
+                            val entry = SleepEntry(
+                                id = Ids.newId(),
+                                localDate = end.toLocalDate().toString(),
+                                bedtimeMinutes = start.hour * 60 + start.minute,
+                                wakeMinutes = end.hour * 60 + end.minute,
+                                source = "timer",
+                            )
+                            wellness.update { current ->
+                                current.copy(
+                                    sleep = current.sleep.filterNot { it.localDate == entry.localDate } + entry,
+                                    sleepStartedAt = null,
+                                )
+                            }
+                        }
                     }
 
                     EquiluxNotifications.ACTION_FINISH_WORKOUT -> {

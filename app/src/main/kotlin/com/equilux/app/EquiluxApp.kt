@@ -603,7 +603,7 @@ private fun TodayRouteContent(
     val steps = todaySteps ?: 0
     val goal = profile?.stepGoal ?: 8000
     val meals = wellness.mealsFor(todayKey)
-    val sleep = wellness.sleep.lastOrNull { it.localDate == todayKey } ?: wellness.sleep.lastOrNull()
+    val sleep = wellness.sleep.lastOrNull { it.localDate == todayKey }
     val sleepMins = sleep?.let { sleepMinutes(it.bedtimeMinutes, it.wakeMinutes) }
     val workoutToday = wellness.workouts.lastOrNull { it.localDate == todayKey }
     val active = wellness.activeWorkoutName

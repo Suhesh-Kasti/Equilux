@@ -27,7 +27,7 @@ Calories:
 - gain: `TDEE + weekly_rate_kg * 7700 / 7`. Default 0.25 kg/week. Cap at 0.5 percent of body weight per week.
 - Apply the safety floor in section 7.
 
-Protein (g per kg of body weight, use weight at BMI 27 if BMI is above 30): lose 2.0, maintain 1.6, gain 1.8. Hard cap 2.2 g/kg.
+Protein (g per kg of body weight, use weight at BMI 27 if BMI is above 30): lose 2.2 (higher protein, fewer carbs), maintain 1.6, gain/build muscle 2.0; add 0.2 g/kg for age 50+. Hard cap 2.2 g/kg. BMR uses age, sex, height and weight; users can override any target.
 Fat: 27 percent of calories, at least 0.6 g/kg. Saturated fat limit: below 10 percent of calories. Trans fat: below 1 percent.
 Carbs: remaining calories divided by 4. Keep at least 130 g: if below, lower fat toward 20 percent (not under 0.6 g/kg), then protein toward 1.6 g/kg.
 Fiber: 14 g per 1000 kcal. Added sugars: limit 10 percent of calories (ideal 5 percent). Sodium: limit 2300 mg.

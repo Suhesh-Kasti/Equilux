@@ -21,6 +21,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.time.LocalDate
 import java.time.Period
 import javax.inject.Inject
@@ -41,6 +49,12 @@ data class ProfileEditUiState(
     val saving: Boolean = false,
     val saved: Boolean = false,
     val error: String? = null,
+    val customTargets: Boolean = false,
+    val customKcal: String = "",
+    val customProtein: String = "",
+    val customCarbs: String = "",
+    val customFat: String = "",
+    val customWater: String = "",
 )
 
 @HiltViewModel
@@ -78,6 +92,12 @@ class ProfileEditViewModel
                         experience = profile.experience,
                         weeklyRateKg = profile.weeklyRateKg.toFloat().coerceAtLeast(0.1f),
                         stepGoal = profile.stepGoal,
+                        customTargets = profile.targetsOverrideJson != null,
+                        customKcal = profile.targetsOverrideJson?.let { readOverride(it, "kcal") } ?: "",
+                        customProtein = profile.targetsOverrideJson?.let { readOverride(it, "protein_g") } ?: "",
+                        customCarbs = profile.targetsOverrideJson?.let { readOverride(it, "carbs_g") } ?: "",
+                        customFat = profile.targetsOverrideJson?.let { readOverride(it, "fat_g") } ?: "",
+                        customWater = profile.targetsOverrideJson?.let { readOverride(it, "water_ml") } ?: "",
                     )
                 } else {
                     _uiState.value = ProfileEditUiState(loaded = true, name = name)
@@ -135,13 +155,46 @@ class ProfileEditViewModel
             )
         }
 
+        fun onCustomTargetsChange(enabled: Boolean) {
+            val state = _uiState.value
+            if (!enabled) {
+                _uiState.value = state.copy(customTargets = false, error = null)
+                return
+            }
+            val computed = targetsFor(state.copy(customTargets = false))
+            _uiState.value = state.copy(
+                customTargets = true,
+                customKcal = state.customKcal.ifBlank { computed.caloriesKcal.roundToInt().toString() },
+                customProtein = state.customProtein.ifBlank { computed.proteinG.roundToInt().toString() },
+                customCarbs = state.customCarbs.ifBlank { computed.carbsG.roundToInt().toString() },
+                customFat = state.customFat.ifBlank { computed.fatG.roundToInt().toString() },
+                customWater = state.customWater.ifBlank { computed.waterMl.toString() },
+                error = null,
+            )
+        }
+
+        fun onCustomFieldChange(
+            field: String,
+            value: String,
+        ) {
+            val clean = value.filter { it.isDigit() || it == '.' }.take(7)
+            val state = _uiState.value
+            _uiState.value = when (field) {
+                "kcal" -> state.copy(customKcal = clean, error = null)
+                "protein" -> state.copy(customProtein = clean, error = null)
+                "carbs" -> state.copy(customCarbs = clean, error = null)
+                "fat" -> state.copy(customFat = clean, error = null)
+                else -> state.copy(customWater = clean, error = null)
+            }
+        }
+
         fun ageFor(state: ProfileEditUiState): Int {
             val birth = runCatching { LocalDate.parse(state.birthDate) }.getOrDefault(LocalDate.of(1998, 6, 15))
             return Period.between(birth, LocalDate.now()).years.coerceAtLeast(1)
         }
 
-        fun targetsFor(state: ProfileEditUiState): MacroTargets =
-            computeMacroTargets(
+        fun targetsFor(state: ProfileEditUiState): MacroTargets {
+            val computed = computeMacroTargets(
                 sex = state.sex,
                 ageYears = ageFor(state),
                 heightCm = state.heightCm.toDouble(),
@@ -150,6 +203,17 @@ class ProfileEditViewModel
                 goal = state.goal,
                 weeklyRateKg = if (state.goal == Goal.MAINTAIN) 0.0 else state.weeklyRateKg.toDouble(),
             )
+            if (!state.customTargets) return computed
+            val kcal = state.customKcal.toDoubleOrNull()?.takeIf { it >= 800.0 } ?: computed.caloriesKcal
+            return computed.copy(
+                caloriesKcal = kcal,
+                proteinG = state.customProtein.toDoubleOrNull()?.coerceAtLeast(0.0) ?: computed.proteinG,
+                carbsG = state.customCarbs.toDoubleOrNull()?.coerceAtLeast(0.0) ?: computed.carbsG,
+                fatG = state.customFat.toDoubleOrNull()?.coerceAtLeast(0.0) ?: computed.fatG,
+                waterMl = state.customWater.toIntOrNull()?.coerceIn(500, 8000) ?: computed.waterMl,
+                fiberG = 14.0 * kcal / 1000.0,
+            )
+        }
 
         fun save() {
             val state = _uiState.value
@@ -169,6 +233,27 @@ class ProfileEditViewModel
                 )
             }
         }
+
+        private fun readOverride(
+            raw: String,
+            key: String,
+        ): String? =
+            runCatching {
+                val obj: JsonObject = Json.parseToJsonElement(raw).jsonObject
+                val primitive = obj[key]?.jsonPrimitive
+                (
+                    primitive?.doubleOrNull?.let {
+                        if (it ==
+                            it.toLong().toDouble()
+                        ) {
+                            it.toLong().toString()
+                        } else {
+                            it.toString()
+                        }
+                    }
+                        ?: primitive?.contentOrNull
+                )
+            }.getOrNull()
 
         private suspend fun persist(
             state: ProfileEditUiState,
@@ -190,6 +275,17 @@ class ProfileEditViewModel
                 carbsTargetG = targets.carbsG,
                 fatTargetG = targets.fatG,
                 waterGoalMl = targets.waterMl,
+                targetsOverrideJson = if (state.customTargets) {
+                    buildJsonObject {
+                        put("kcal", targets.caloriesKcal)
+                        put("protein_g", targets.proteinG)
+                        put("carbs_g", targets.carbsG)
+                        put("fat_g", targets.fatG)
+                        put("water_ml", targets.waterMl)
+                    }.toString()
+                } else {
+                    null
+                },
                 dirty = true,
             )
             profileRepository.saveProfile(updated)

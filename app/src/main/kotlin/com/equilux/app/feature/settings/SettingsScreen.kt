@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,7 @@ import com.equilux.core.design.components.SettingRow
 import com.equilux.core.design.icons.EqIcons
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.domain.data.UserProfile
+import com.equilux.core.domain.nutrition.Sex
 import com.equilux.core.domain.preferences.IconLook
 import com.equilux.core.domain.preferences.ThemeSettings
 import com.equilux.core.domain.wellness.WellnessSnapshot
@@ -59,6 +61,7 @@ fun SettingsScreen(
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontal = Modifier.padding(horizontal = EqSpacing.page)
+    val context = LocalContext.current
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var showCycle by rememberSaveable { mutableStateOf(false) }
@@ -77,6 +80,19 @@ fun SettingsScreen(
         item { AppearanceGroup(settings, onUpdateSettings, onSelectIconLook, horizontal, profile?.sex) }
         item { ProfileSettingsGroup(settings, onUpdateSettings, horizontal, profile, onEditProfile) }
         item { ProfilePhotoCard(modifier = horizontal) }
+        if (profile?.sex == Sex.FEMALE) {
+            item {
+                GroupedList(title = stringResource(R.string.settings_cycle_section), modifier = horizontal) {
+                    SettingRow(
+                        title = stringResource(R.string.settings_cycle_row),
+                        subtitle = cycleSummary(context) ?: stringResource(R.string.settings_cycle_subtitle),
+                        icon = EqIcons.CalendarMonth,
+                        onClick = { showCycle = true },
+                        modifier = Modifier.testTag("settings_cycle"),
+                    )
+                }
+            }
+        }
         item { WallpaperSettingsGroup(settings = settings, modifier = horizontal, viewModel = wallpaperViewModel) }
         item {
             AccountSettingsGroup(
@@ -100,14 +116,6 @@ fun SettingsScreen(
                     icon = EqIcons.Lock,
                     onClick = { showPermissions = true },
                     modifier = Modifier.testTag("settings_permissions"),
-                )
-                EqDivider()
-                SettingRow(
-                    title = stringResource(R.string.settings_cycle_row),
-                    subtitle = stringResource(R.string.settings_cycle_subtitle),
-                    icon = EqIcons.CalendarMonth,
-                    onClick = { showCycle = true },
-                    modifier = Modifier.testTag("settings_cycle"),
                 )
             }
         }

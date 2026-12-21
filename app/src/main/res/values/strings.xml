@@ -378,9 +378,9 @@
     <string name="onboarding_goal_lose">Lose weight</string>
     <string name="onboarding_goal_lose_desc">A gentle, steady deficit</string>
     <string name="onboarding_goal_maintain">Maintain</string>
-    <string name="onboarding_goal_maintain_desc">Stay balanced and strong</string>
-    <string name="onboarding_goal_gain">Gain weight</string>
-    <string name="onboarding_goal_gain_desc">Fuel steady growth</string>
+    <string name="onboarding_goal_maintain_desc">Stay balanced with steady protein</string>
+    <string name="onboarding_goal_gain">Gain muscle</string>
+    <string name="onboarding_goal_gain_desc">Fuel muscle growth with more protein</string>
     <string name="onboarding_activity">Daily movement</string>
     <string name="onboarding_activity_sedentary">Sedentary</string>
     <string name="onboarding_activity_light">Light</string>
@@ -463,7 +463,7 @@
     <string name="move_day_detail_steps" tools:ignore="PluralsCandidate">Day %1$d - %2$d steps</string>
     <string name="move_day_detail_progress" tools:ignore="PluralsCandidate">%1$d%% of goal</string>
     <string name="sleep_log_title">Sleep log</string>
-    <string name="sleep_log_empty">Log last night to see your sleep estimate.</string>
+    <string name="sleep_log_empty">Connect Health Connect in Settings for automatic sleep sync, or log last night manually.</string>
     <string name="sleep_log_summary">%1$.1f h asleep - %2$02d:%3$02d to %4$02d:%5$02d</string>
     <string name="sleep_log_score">Sleep score estimate %1$d</string>
     <string name="sleep_log_action">Log last night</string>
@@ -607,8 +607,6 @@
     <string name="sleep_timer_running">Sleep timer is running. Sleep well.</string>
     <string name="sleep_timer_wake">I am awake</string>
     <string name="settings_live_pill_automatic_subtitle">Automatic live notification powered by your real data.</string>
-    <string name="settings_live_pill_auto_examples">Silent ongoing notification, updated automatically from your real steps, calories, water, sleep and workout timer.</string>
-    <string name="settings_live_pill_auto_schedule">Pill shows: midnight to 6:00 sleep hours; 6:00 to 18:00 calories; after 18:00 steps; while a workout is active the live workout timer takes over. Expanded notification always shows steps, calories, water and sleep.</string>
     <string name="settings_live_pill_system">Open system Live Updates settings</string>
     <string name="notif_meal_photo">Meal photo</string>
     <string name="notif_start_workout">Start workout</string>
@@ -741,4 +739,26 @@
     <string name="ai_meal_analyzing_image">AI is analyzing your photo…</string>
     <string name="sleep_log_time_fmt">%1$02d:%2$02d</string>
     <string name="sleep_log_interval_hint">Times use 15-minute steps.</string>
+    <string name="profile_custom_targets_toggle">Use custom targets</string>
+    <string name="profile_custom_targets_hint">Override the recommendation with your own daily values.</string>
+    <string name="profile_custom_kcal">Calories (kcal)</string>
+    <string name="profile_custom_protein">Protein (g)</string>
+    <string name="profile_custom_carbs">Carbs (g)</string>
+    <string name="profile_custom_fat">Fat (g)</string>
+    <string name="profile_custom_water">Water (ml)</string>
+    <string name="settings_cycle_section">Cycle tracking</string>
+    <string name="cycle_start_today">Period started today</string>
+    <string name="cycle_history_line" tools:ignore="PluralsCandidate">%1$d cycles tracked · last start %2$s</string>
+    <string name="notif_sleep_action">Sleep</string>
+    <string name="notif_wake_action">Wake up</string>
+    <string name="live_pill_schedule_title">Pill schedule</string>
+    <string name="live_pill_calories_window">Calories window</string>
+    <string name="live_pill_steps_window">Steps window</string>
+    <string name="live_pill_from">From</string>
+    <string name="live_pill_to">To</string>
+    <string name="live_pill_default_mode">Outside these windows show</string>
+    <string name="live_pill_mode_calories">Calories</string>
+    <string name="live_pill_mode_steps">Steps</string>
+    <string name="live_pill_show_sleep">Show sleep timer in pill</string>
+    <string name="live_pill_show_workout">Show workout timer in pill</string>
 </resources>

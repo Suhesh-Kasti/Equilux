@@ -53,7 +53,7 @@ fun MoveSleepContent(
     val night = rememberSleepPalette()
     val today = LocalDate.now()
     val byDate = wellness.sleep.associateBy { it.localDate }
-    val latest = byDate[today.toString()] ?: wellness.sleep.maxByOrNull { it.localDate }
+    val latest = byDate[today.toString()]
     val goal = wellness.sleepGoalHours.coerceAtLeast(1f)
     val minutes = latest?.let { sleepMinutes(it.bedtimeMinutes, it.wakeMinutes) } ?: 0
     val hours = minutes / 60f

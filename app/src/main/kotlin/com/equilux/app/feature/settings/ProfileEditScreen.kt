@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +39,7 @@ import com.equilux.app.feature.onboarding.goalIcon
 import com.equilux.app.feature.onboarding.goalTitleRes
 import com.equilux.core.design.components.EqScaffold
 import com.equilux.core.design.components.EqTopBar
+import com.equilux.core.design.components.PillChip
 import com.equilux.core.design.components.PrimaryPillButton
 import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
@@ -79,6 +81,7 @@ fun ProfileEditScreen(
                         modifier = horizontal,
                     )
                 }
+                item { ProfileCustomTargetsSection(state, viewModel, horizontal) }
                 item { ProfilePlanSection(state, viewModel, horizontal) }
                 item { ProfileHistorySection(history = history, modifier = horizontal) }
                 item {
@@ -205,6 +208,77 @@ private fun PreviewMacro(
             color = color,
         )
     }
+}
+
+@Composable
+private fun ProfileCustomTargetsSection(
+    state: ProfileEditUiState,
+    viewModel: ProfileEditViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalEqColors.current
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
+        PillChip(
+            text = stringResource(R.string.profile_custom_targets_toggle),
+            selected = state.customTargets,
+            onClick = { viewModel.onCustomTargetsChange(!state.customTargets) },
+            modifier = Modifier.testTag("profile_custom_toggle"),
+        )
+        if (state.customTargets) {
+            Text(
+                text = stringResource(R.string.profile_custom_targets_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+            CustomTargetField(
+                label = stringResource(R.string.profile_custom_kcal),
+                value = state.customKcal,
+                onChange = { viewModel.onCustomFieldChange("kcal", it) },
+                tag = "profile_custom_kcal",
+            )
+            CustomTargetField(
+                label = stringResource(R.string.profile_custom_protein),
+                value = state.customProtein,
+                onChange = { viewModel.onCustomFieldChange("protein", it) },
+                tag = "profile_custom_protein",
+            )
+            CustomTargetField(
+                label = stringResource(R.string.profile_custom_carbs),
+                value = state.customCarbs,
+                onChange = { viewModel.onCustomFieldChange("carbs", it) },
+                tag = "profile_custom_carbs",
+            )
+            CustomTargetField(
+                label = stringResource(R.string.profile_custom_fat),
+                value = state.customFat,
+                onChange = { viewModel.onCustomFieldChange("fat", it) },
+                tag = "profile_custom_fat",
+            )
+            CustomTargetField(
+                label = stringResource(R.string.profile_custom_water),
+                value = state.customWater,
+                onChange = { viewModel.onCustomFieldChange("water", it) },
+                tag = "profile_custom_water",
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomTargetField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    tag: String,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+        shape = RoundedCornerShape(18.dp),
+    )
 }
 
 @Composable

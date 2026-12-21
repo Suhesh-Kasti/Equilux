@@ -75,6 +75,13 @@ data class AiSettings(
 data class LivePillSettings(
     val enabled: Boolean = false,
     val slots: Map<String, String> = emptyMap(),
+    val calorieStartMinute: Int = 6 * 60,
+    val calorieEndMinute: Int = 18 * 60,
+    val stepsStartMinute: Int = 18 * 60,
+    val stepsEndMinute: Int = 6 * 60,
+    val defaultMode: String = "STEPS",
+    val showSleepTimer: Boolean = true,
+    val showWorkoutTimer: Boolean = true,
 )
 
 @Serializable

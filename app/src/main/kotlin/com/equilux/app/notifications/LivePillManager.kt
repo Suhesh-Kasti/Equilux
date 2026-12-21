@@ -39,7 +39,7 @@ object LivePillManager {
         val profile = entry.profileRepository().getProfile()
         val day = entry.stepDayRepository().getDay(key)
         val meals = snapshot.mealsFor(key)
-        val sleep = snapshot.sleep.lastOrNull { it.localDate == key } ?: snapshot.sleep.lastOrNull()
+        val sleep = snapshot.sleep.lastOrNull { it.localDate == key }
         val mins = sleep?.let { sleepMinutes(it.bedtimeMinutes, it.wakeMinutes) } ?: 0
         val recentSleep = snapshot.sleep.filter { it.localDate >= today.minusDays(6).toString() }
         val score = if (sleep != null) {
@@ -66,6 +66,9 @@ object LivePillManager {
             sleepScore = score,
             activeWorkoutName = snapshot.activeWorkoutName,
             workoutStartedAt = snapshot.activeWorkoutStartedAt,
+            minuteOfDay = LocalTime.now().let { it.hour * 60 + it.minute },
+            sleepStartedAt = snapshot.sleepStartedAt,
+            pillSettings = snapshot.livePill,
         )
         val settings = entry.themeSettingsRepository().settings.first()
         val accent = when (settings.themePack.name) {
@@ -78,6 +81,12 @@ object LivePillManager {
             "MONO" -> 0xFF444450.toInt()
             else -> 0xFF2E9E6B.toInt()
         }
-        EquiluxNotifications.postLivePill(context, payload, snapshot.activeWorkoutName, accent)
+        EquiluxNotifications.postLivePill(
+            context = context,
+            payload = payload,
+            activeWorkoutName = snapshot.activeWorkoutName,
+            accentColor = accent,
+            sleepActive = snapshot.sleepStartedAt != null,
+        )
     }
 }

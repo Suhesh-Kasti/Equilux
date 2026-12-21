@@ -49,6 +49,17 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.refreshDate()
         updateViewModel.checkOnForeground()
+        CoroutineScope(Dispatchers.IO).launch {
+            runCatching { HealthSyncRunner.runIfPermitted(applicationContext) }
+            runCatching {
+                com.equilux.app.notifications.LivePillManager
+                    .refresh(applicationContext)
+            }
+            runCatching {
+                com.equilux.app.widgets.WidgetUpdater
+                    .refresh(applicationContext)
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

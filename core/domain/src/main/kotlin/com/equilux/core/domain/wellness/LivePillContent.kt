@@ -1,3 +1,5 @@
+@file:Suppress("ReturnCount")
+
 package com.equilux.core.domain.wellness
 
 import java.util.Locale
@@ -30,6 +32,9 @@ object LivePillContent {
         sleepScore: Int,
         activeWorkoutName: String?,
         workoutStartedAt: Long?,
+        minuteOfDay: Int? = null,
+        sleepStartedAt: Long? = null,
+        pillSettings: LivePillSettings = LivePillSettings(),
     ): LivePillPayload {
         val safeStepGoal = stepGoal.coerceAtLeast(1)
         val safeCalorieGoal = calorieGoal.coerceAtLeast(1)
@@ -49,7 +54,7 @@ object LivePillContent {
             if (sleepMinutes > 0) append(" (score estimate $sleepScore)")
             if (!activeWorkoutName.isNullOrBlank()) append("\nWorkout: $activeWorkoutName")
         }
-        if (!activeWorkoutName.isNullOrBlank() && workoutStartedAt != null) {
+        if (!activeWorkoutName.isNullOrBlank() && workoutStartedAt != null && pillSettings.showWorkoutTimer) {
             return LivePillPayload(
                 title = "Workout in progress",
                 compact = "Gym",
@@ -61,19 +66,40 @@ object LivePillContent {
                 chronometerStartedAt = workoutStartedAt,
             )
         }
-        return when (hour) {
-            in 0..5 -> LivePillPayload(
+        if (sleepStartedAt != null && pillSettings.showSleepTimer) {
+            return LivePillPayload(
+                title = "Sleeping",
+                compact = "Sleep",
+                headline = "Sleep timer running",
+                summary = "Steps $steps / $safeStepGoal  ·  Calories $caloriesKcal kcal  ·  Water $waterLitres L",
+                details = details,
+                progressPercent = 0,
+                metric = LivePillMetric.SLEEP,
+                chronometerStartedAt = sleepStartedAt,
+            )
+        }
+        if (hour in 0..5 && sleepMinutes > 0) {
+            return LivePillPayload(
                 title = "Sleep · $sleepCompact",
                 compact = sleepCompact,
-                headline = if (sleepMinutes > 0) "Goal 8h · Score $sleepScore" else "No sleep logged yet",
+                headline = "Goal 8h · Score $sleepScore",
                 summary = "Steps $steps / $safeStepGoal  ·  Calories $caloriesKcal kcal  ·  " +
                     "Water $waterLitres / $waterGoalLitres L",
                 details = details,
                 progressPercent = sleepPercent,
                 metric = LivePillMetric.SLEEP,
             )
-
-            in 6..17 -> LivePillPayload(
+        }
+        val minute = (minuteOfDay ?: (hour * 60)).coerceIn(0, 1439)
+        val calorieWindow = inMinutesWindow(minute, pillSettings.calorieStartMinute, pillSettings.calorieEndMinute)
+        val stepsWindow = inMinutesWindow(minute, pillSettings.stepsStartMinute, pillSettings.stepsEndMinute)
+        val showCalories = when {
+            calorieWindow -> true
+            stepsWindow -> false
+            else -> pillSettings.defaultMode != "STEPS"
+        }
+        return if (showCalories) {
+            LivePillPayload(
                 title = "Calories · $caloriesKcal kcal",
                 compact = "$caloriesKcal kcal",
                 headline = if (caloriesKcal > safeCalorieGoal) {
@@ -88,8 +114,8 @@ object LivePillContent {
                 metric = LivePillMetric.CALORIES,
                 overGoal = caloriesKcal > safeCalorieGoal,
             )
-
-            else -> LivePillPayload(
+        } else {
+            LivePillPayload(
                 title = "Steps · $steps of $safeStepGoal",
                 compact = steps.toString(),
                 headline = if (steps >= safeStepGoal) {
@@ -104,6 +130,17 @@ object LivePillContent {
                 metric = LivePillMetric.STEPS,
             )
         }
+    }
+
+    private fun inMinutesWindow(
+        minute: Int,
+        start: Int,
+        end: Int,
+    ): Boolean {
+        val s = start.coerceIn(0, 1439)
+        val e = end.coerceIn(0, 1439)
+        if (s == e) return false
+        return if (s < e) minute in s until e else minute >= s || minute < e
     }
 }
 

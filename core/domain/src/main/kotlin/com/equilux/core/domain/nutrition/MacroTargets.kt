@@ -40,7 +40,7 @@ fun computeMacroTargets(
     val effectiveGoal = if (goal == Goal.LOSE && !allowsLossGoal(currentBmi)) Goal.MAINTAIN else goal
     val rawCalories = rawCaloriesForGoal(tdee, weightKg, effectiveGoal, weeklyRateKg)
     val floored = applyCalorieFloor(rawCalories, sex, bmr, effectiveGoal)
-    val split = macroSplit(floored.kcal, weightKg, heightCm, effectiveGoal)
+    val split = macroSplit(floored.kcal, weightKg, heightCm, effectiveGoal, ageYears)
     val notes = buildList {
         if (effectiveGoal != goal) add(ScienceConstants.SAFETY_BMI_NOTE)
         floored.safetyNote?.let(::add)
@@ -88,13 +88,16 @@ private fun macroSplit(
     weightKg: Double,
     heightCm: Double,
     goal: Goal,
+    ageYears: Int,
 ): MacroSplit {
     val proteinWeight = adjustedWeightForProtein(weightKg, heightCm)
-    val proteinPerKg = when (goal) {
-        Goal.LOSE -> 2.0
+    val baseProteinPerKg = when (goal) {
+        Goal.LOSE -> 2.2
         Goal.MAINTAIN -> 1.6
-        Goal.GAIN -> 1.8
+        Goal.GAIN -> 2.0
     }
+    val ageBonus = if (ageYears >= 50) 0.2 else 0.0
+    val proteinPerKg = baseProteinPerKg + ageBonus
     val proteinCap = ScienceConstants.PROTEIN_CAP_G_PER_KG * proteinWeight
     val proteinTarget = min(proteinPerKg * proteinWeight, proteinCap)
     val fatMin = max(kcal * ScienceConstants.FAT_FLOOR_FRACTION / 9.0, weightKg * ScienceConstants.FAT_MIN_G_PER_KG)
