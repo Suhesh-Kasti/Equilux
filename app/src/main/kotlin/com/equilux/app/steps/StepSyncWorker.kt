@@ -87,18 +87,22 @@ object HealthSyncRunner {
                     days.lastOrNull()?.steps,
             )
             saveToken(prefs, gateway.readChanges(null).nextToken)
-            return
-        }
-        changes?.changedDates.orEmpty().forEach { date ->
-            gateway.readDaily(date, date).firstOrNull()?.let { aggregate ->
-                repository.saveDay(aggregate.toStepDay(goalAtTime = goal))
+        } else {
+            changes?.changedDates.orEmpty().forEach { date ->
+                gateway.readDaily(date, date).firstOrNull()?.let { aggregate ->
+                    repository.saveDay(aggregate.toStepDay(goalAtTime = goal))
+                }
             }
+            if (changes?.changedDates.isNullOrEmpty()) {
+                val days = backfillSteps(gateway, repository, goal)
+                Log.w("EquiluxHealth", "steps refresh days=" + days.size + " today=" + days.lastOrNull()?.steps)
+            }
+            saveToken(prefs, changes?.nextToken)
         }
-        if (changes?.changedDates.isNullOrEmpty()) {
-            val days = backfillSteps(gateway, repository, goal)
-            Log.w("EquiluxHealth", "steps refresh days=" + days.size + " today=" + days.lastOrNull()?.steps)
+        val today = LocalDate.now()
+        gateway.readDaily(today, today).firstOrNull()?.let { aggregate ->
+            repository.saveDay(aggregate.toStepDay(goalAtTime = goal))
         }
-        saveToken(prefs, changes?.nextToken)
     }
 
     private suspend fun syncSleep(

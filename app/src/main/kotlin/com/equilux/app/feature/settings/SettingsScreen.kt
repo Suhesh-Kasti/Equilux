@@ -80,6 +80,7 @@ fun SettingsScreen(
         item { AppearanceGroup(settings, onUpdateSettings, onSelectIconLook, horizontal, profile?.sex) }
         item { ProfileSettingsGroup(settings, onUpdateSettings, horizontal, profile, onEditProfile) }
         item { ProfilePhotoCard(modifier = horizontal) }
+        item { ExercisePlanCard(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
         if (profile?.sex == Sex.FEMALE) {
             item {
                 GroupedList(title = stringResource(R.string.settings_cycle_section), modifier = horizontal) {

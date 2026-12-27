@@ -180,7 +180,7 @@ fun PermissionsDialog(onDismiss: () -> Unit) {
                         HealthSection(
                             available = healthAvailable,
                             granted = healthGranted,
-                            onManage = { healthLauncher.launch(HealthPermissions.all.toSet()) },
+                            onManage = { healthLauncher.launch(HealthPermissions.requestSet()) },
                         )
                     }
                     item {

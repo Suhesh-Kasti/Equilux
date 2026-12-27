@@ -235,6 +235,19 @@ fun TrainWorkoutItem(
             }
         },
         onFinish = { startedAt, minutes, intensity, muscles ->
+            val plannedKcal = wellness.plannedExercises
+                .filter { it.weekday == LocalDate.now().dayOfWeek.value }
+                .sumOf { it.estimatedKcal }
+            val intensityFactor = when (intensity) {
+                "light" -> 0.8
+                "hard" -> 1.2
+                else -> 1.0
+            }
+            val estimate = if (plannedKcal > 0) {
+                (plannedKcal * intensityFactor).toInt()
+            } else {
+                (minutes * 6 * intensityFactor).toInt()
+            }
             val entry = WorkoutEntry(
                 id = wellness.activeWorkoutId ?: Ids.newId(),
                 localDate = LocalDate.now().toString(),
@@ -242,7 +255,7 @@ fun TrainWorkoutItem(
                 muscleGroups = muscles.ifEmpty { listOf(planTitle) },
                 durationMinutes = minutes,
                 intensity = intensity,
-                kcalEstimate = minutes * 6,
+                kcalEstimate = estimate,
                 startedAt = startedAt,
                 finishedAt = System.currentTimeMillis(),
             )

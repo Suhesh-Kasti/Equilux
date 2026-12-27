@@ -21,4 +21,12 @@ object HealthPermissions {
     val bodyFat: String = HealthPermission.getReadPermission(BodyFatRecord::class)
 
     val all: List<String> = listOf(steps, sleep, exercise, distance, activeCalories, heartRate, weight, bodyFat)
+
+    fun requestSet(): Set<String> {
+        val base = all.toMutableSet()
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            base += "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+        }
+        return base
+    }
 }

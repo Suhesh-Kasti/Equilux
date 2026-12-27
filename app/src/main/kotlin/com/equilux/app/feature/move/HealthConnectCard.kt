@@ -107,7 +107,7 @@ fun HealthConnectCard(modifier: Modifier = Modifier) {
             confirmLabel = stringResource(R.string.move_health_allow),
             onConfirm = {
                 showRationale = false
-                launcher.launch(HealthPermissions.all.toSet())
+                launcher.launch(HealthPermissions.requestSet())
             },
             dismissLabel = stringResource(R.string.common_cancel),
         ) {

@@ -73,7 +73,6 @@ fun MoveScreen(
             item { MoveSleepContent(wellness = wellness, modifier = horizontal) }
             item { SleepLogCard(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
             item { SleepTimerCard(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
-            item { MoodCard(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
             item {
                 SleepGoalCard(
                     goalHours = wellness.sleepGoalHours,

@@ -80,6 +80,9 @@ fun TrainScreen(
     val safePlanIndex = planIndex.coerceIn(0, plans.lastIndex)
     val plan = plans[safePlanIndex]
     val splitOptions = SplitLabels.map { stringResource(it) }
+    val todayWeekday = LocalDate.now().dayOfWeek.value
+    val todayCustomPlan = wellness.plans.firstOrNull { it.weekday == todayWeekday && !it.restDay }?.name
+    val workoutPlanTitle = todayCustomPlan ?: stringResource(plan.titleRes)
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("train_screen"),
         contentPadding = PaddingValues(bottom = EqSizes.bottomBarClearance + navBottom),
@@ -103,11 +106,12 @@ fun TrainScreen(
         item {
             TrainWorkoutItem(
                 wellness = wellness,
-                planTitle = stringResource(plan.titleRes),
+                planTitle = workoutPlanTitle,
                 onUpdateWellness = onUpdateWellness,
                 modifier = horizontal,
             )
         }
+        item { ExercisePlanTodayCard(wellness = wellness, modifier = horizontal) }
         item { TrainPlanPanel(wellness = wellness, onUpdateWellness = onUpdateWellness, modifier = horizontal) }
         item { TrainExercisesHeader(count = plan.exercises.size, modifier = horizontal) }
         items(plan.exercises.size, key = { index -> plan.exercises[index].nameRes }) { index ->

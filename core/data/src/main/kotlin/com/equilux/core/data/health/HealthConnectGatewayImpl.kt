@@ -6,6 +6,7 @@ import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.request.AggregateRequest
@@ -24,6 +25,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import kotlin.reflect.KClass
 
 class HealthConnectGatewayImpl(
     private val context: Context,
@@ -104,36 +106,77 @@ class HealthConnectGatewayImpl(
             val zone = ZoneId.systemDefault()
             val start = startDate.atStartOfDay(zone).toInstant()
             val end = endDateInclusive.plusDays(1).atStartOfDay(zone).toInstant()
-            val response = runCatching {
-                activeClient.readRecords(
-                    ReadRecordsRequest(
-                        recordType = SleepSessionRecord::class,
-                        timeRangeFilter = TimeRangeFilter.between(start, end),
-                    ),
-                )
-            }.getOrNull() ?: return@withContext emptyList()
-            response.records
+            val records = readAllRecords(activeClient, SleepSessionRecord::class, start, end)
+            if (records.isEmpty()) return@withContext emptyList()
+            records
+                .filter { it.endTime > it.startTime }
                 .mapNotNull { record ->
-                    val startLocal = record.startTime.atZone(zone)
                     val endLocal = record.endTime.atZone(zone)
                     val localDate = endLocal.toLocalDate()
-                    if (localDate < startDate || localDate > endDateInclusive) {
-                        return@mapNotNull null
-                    }
-                    val deep = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_DEEP)
-                    val rem = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_REM)
-                    HealthSleepRecord(
+                    if (localDate < startDate || localDate > endDateInclusive) return@mapNotNull null
+                    val startLocal = record.startTime.atZone(zone)
+                    RawSleepSession(
                         localDate = localDate,
-                        bedtimeMinutes = startLocal.hour * 60 + startLocal.minute,
+                        startMinutes = startLocal.hour * 60 + startLocal.minute,
                         wakeMinutes = endLocal.hour * 60 + endLocal.minute,
-                        deepMinutes = deep,
-                        remMinutes = rem,
+                        startInstant = record.startTime,
+                        endInstant = record.endTime,
+                        deepMinutes = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_DEEP),
+                        remMinutes = stageMinutes(record.stages, SleepSessionRecord.STAGE_TYPE_REM),
                     )
                 }.groupBy { it.localDate }
-                .map { (_, sessions) -> sessions.maxByOrNull { sleepMinutesBetween(it) } }
-                .filterNotNull()
+                .map { (date, sessions) ->
+                    val earliest = sessions.minByOrNull { it.startInstant } ?: return@map null
+                    val latest = sessions.maxByOrNull { it.endInstant } ?: return@map null
+                    val spanMinutes = Duration.between(earliest.startInstant, latest.endInstant).toMinutes()
+                    HealthSleepRecord(
+                        localDate = date,
+                        bedtimeMinutes = earliest.startMinutes,
+                        wakeMinutes = latest.wakeMinutes,
+                        deepMinutes = sessions.sumOf { it.deepMinutes }.coerceAtMost(
+                            spanMinutes.toInt().coerceAtLeast(0),
+                        ),
+                        remMinutes = sessions.sumOf { it.remMinutes }.coerceAtMost(
+                            spanMinutes.toInt().coerceAtLeast(0),
+                        ),
+                    )
+                }.filterNotNull()
                 .sortedBy { it.localDate }
         }
+
+    private data class RawSleepSession(
+        val localDate: LocalDate,
+        val startMinutes: Int,
+        val wakeMinutes: Int,
+        val startInstant: Instant,
+        val endInstant: Instant,
+        val deepMinutes: Int,
+        val remMinutes: Int,
+    )
+
+    private suspend fun <T : Record> readAllRecords(
+        activeClient: HealthConnectClient,
+        recordType: KClass<T>,
+        start: Instant,
+        end: Instant,
+    ): List<T> {
+        val records = mutableListOf<T>()
+        var pageToken: String? = null
+        do {
+            val request = ReadRecordsRequest(
+                recordType = recordType,
+                timeRangeFilter = TimeRangeFilter.between(start, end),
+                pageSize = 1000,
+                pageToken = pageToken,
+            )
+            val response = runCatching { activeClient.readRecords(request) }
+                .onFailure { Log.w("EquiluxHealth", "readRecords ${recordType.simpleName} failed: ${it.message}") }
+                .getOrNull() ?: break
+            records += response.records
+            pageToken = response.pageToken
+        } while (!pageToken.isNullOrBlank())
+        return records
+    }
 
     private fun stageMinutes(
         stages: List<SleepSessionRecord.Stage>,
@@ -144,11 +187,6 @@ class HealthConnectGatewayImpl(
             .sumOf { Duration.between(it.startTime, it.endTime).toMinutes() }
             .toInt()
             .coerceAtLeast(0)
-
-    private fun sleepMinutesBetween(record: HealthSleepRecord): Int {
-        val diff = record.wakeMinutes - record.bedtimeMinutes
-        return if (diff > 0) diff else diff + 1440
-    }
 
     override suspend fun readChanges(token: String?): StepChanges =
         withContext(Dispatchers.IO) {
@@ -188,22 +226,24 @@ class HealthConnectGatewayImpl(
         end: Instant,
     ): StepTotals? {
         val activeClient = client ?: return null
-        return runCatching {
+        val aggregateSteps = runCatching {
             val response = activeClient.aggregate(
                 AggregateRequest(
                     metrics = setOf(StepsRecord.COUNT_TOTAL),
                     timeRangeFilter = TimeRangeFilter.between(start, end),
                 ),
             )
-            val steps = response[StepsRecord.COUNT_TOTAL] ?: 0L
-            StepTotals(
-                steps = steps,
-                distanceMeters = steps * 0.762,
-                activeKcal = steps * 0.04,
-            )
+            response[StepsRecord.COUNT_TOTAL] ?: 0L
         }.onFailure { error ->
-            Log.w("EquiluxHealth", "aggregate failed: " + error.javaClass.simpleName + ": " + error.message)
+            Log.w("EquiluxHealth", "aggregate failed: ${error.javaClass.simpleName}: ${error.message}")
         }.getOrNull()
+        val recordSteps = readAllRecords(activeClient, StepsRecord::class, start, end).sumOf { it.count }
+        val steps = maxOf(aggregateSteps ?: 0L, recordSteps)
+        return StepTotals(
+            steps = steps,
+            distanceMeters = steps * 0.762,
+            activeKcal = steps * 0.04,
+        )
     }
 
     private data class StepTotals(

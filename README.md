@@ -4,13 +4,14 @@
 
 Equilux is a native Android wellness app built with Kotlin and Jetpack Compose. It connects to Health Connect for steps, sleep, workouts and related health data, logs meals with text or photo AI analysis through your own provider, tracks training plans and workouts, shows a live status-bar pill and smart notifications, and syncs encrypted data to a self-hosted PocketBase server.
 
-Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.9
+Package: `com.equilux.app` · Minimum Android: 13 (API 33) · Current version: 1.0.10
 
 ## Features
 
 - **Today**: real step ring, sleep, calories/macros, water, streak, insight, layout editor and Calm mode.
 - **Move**: Health Connect steps/sleep/workouts/distance/calories/heart rate/weight/body fat, sensor fallback, day detail and a unified history calendar.
 - **Fuel**: real meal and water totals, AI meal logging with text/photo, editable nutrient review, AI model list, daily cap and estimates consent, insights, Balance and weekly recap.
+- **Exercise plan**: Settings > Exercise plan lets you add curated gym/calisthenics/home exercises per weekday with sets, reps and estimated calories; Train shows today's exercises and uses the estimate for workout burn.
 - **Train**: weekly plan editor (weekday, name, muscle chips, rest day), workout timer, finish sheet, manual workout entry, 7-day muscle frequency and calendar markers.
 - **Live pill and notifications**: silent ongoing live pill with sleep/calories/steps slots, progress style, quick actions, pill reminders with exact alarms when allowed, and Today summary.
 - **Privacy and permissions**: Settings > Privacy > Permissions manages notifications, photos, camera, OTA install access, exact alarms and all Health Connect read permissions; local-only cycle tracking is stored only on the phone.

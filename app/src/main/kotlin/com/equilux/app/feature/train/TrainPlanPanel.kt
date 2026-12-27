@@ -40,6 +40,7 @@ import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val muscleOptions = listOf("Chest", "Back", "Legs", "Shoulders", "Arms", "Core")
 private val weekdays = (1..7).toList()
@@ -124,7 +125,13 @@ fun TrainPlanPanel(
                     muscleGroups = muscles,
                     durationMinutes = minutes,
                     intensity = intensity,
-                    kcalEstimate = minutes * 6,
+                    kcalEstimate = (
+                        minutes * 6 * when (intensity) {
+                            "light" -> 0.8
+                            "hard" -> 1.2
+                            else -> 1.0
+                        }
+                    ).roundToInt(),
                     startedAt = now - minutes * 60_000L,
                     finishedAt = now,
                 )

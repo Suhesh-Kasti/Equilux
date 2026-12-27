@@ -82,10 +82,21 @@ private fun BalanceEnergyCard(
                 color = colors.secondaryText,
             )
         } else {
+            val balance = report.balanceKcal.roundToInt()
             Text(
-                text = stringResource(R.string.balance_balance_value, report.balanceKcal.roundToInt()),
+                text = when {
+                    balance > 20 -> stringResource(R.string.balance_surplus_value, balance)
+                    balance < -20 -> stringResource(R.string.balance_deficit_value, -balance)
+                    else -> stringResource(R.string.balance_even_value)
+                },
                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                 color = colors.ink,
+                modifier = Modifier.testTag("balance_deficit_surplus"),
+            )
+            Text(
+                text = stringResource(R.string.balance_balance_value, balance),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
             )
             Text(
                 text = stringResource(

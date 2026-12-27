@@ -761,4 +761,20 @@
     <string name="live_pill_mode_steps">Steps</string>
     <string name="live_pill_show_sleep">Show sleep timer in pill</string>
     <string name="live_pill_show_workout">Show workout timer in pill</string>
+    <string name="balance_deficit_value" tools:ignore="PluralsCandidate">Deficit %1$d kcal</string>
+    <string name="balance_surplus_value" tools:ignore="PluralsCandidate">Surplus %1$d kcal</string>
+    <string name="balance_even_value">Balanced today</string>
+    <string name="exercise_plan_title">Exercise plan</string>
+    <string name="exercise_plan_subtitle">Choose exercises per weekday with sets, reps and estimated calories burned. Curated compound movements for gym, calisthenics and home.</string>
+    <string name="exercise_plan_empty">No exercises planned for this day yet.</string>
+    <string name="exercise_plan_day_total" tools:ignore="PluralsCandidate">%1$d exercises · ~%2$d kcal</string>
+    <string name="exercise_plan_add">+ Add exercise</string>
+    <string name="exercise_plan_remove">Remove</string>
+    <string name="exercise_plan_sets" tools:ignore="PluralsCandidate">%1$d sets</string>
+    <string name="exercise_plan_picker_title">Add exercise · %1$s</string>
+    <string name="exercise_plan_picker_subtitle">Tap an exercise to add it to this day. You can adjust sets and reps after adding.</string>
+    <string name="train_today_exercises_title">Exercises for today</string>
+    <string name="train_today_exercises_total" tools:ignore="PluralsCandidate">%1$d sets · ~%2$d kcal</string>
+    <string name="train_today_exercises_empty">No exercises planned for today. Add exercises in Settings > Exercise plan.</string>
+    <string name="train_today_exercises_edit_hint">Edit exercises, sets and reps in Settings > Exercise plan.</string>
 </resources>
