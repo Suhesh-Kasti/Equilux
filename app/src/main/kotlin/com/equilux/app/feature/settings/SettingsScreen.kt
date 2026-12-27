@@ -160,16 +160,29 @@ private fun AppearanceGroup(
     modifier: Modifier = Modifier,
     profileSex: com.equilux.core.domain.nutrition.Sex? = null,
 ) {
-    GroupedList(
-        title = stringResource(R.string.settings_appearance),
-        modifier = modifier,
-    ) {
-        SettingsAppearanceContent(
-            settings = settings,
-            onUpdateSettings = onUpdateSettings,
-            onSelectIconLook = onSelectIconLook,
-            profileSex = profileSex,
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val summary = "${settings.themePack.name.lowercase().replaceFirstChar { it.uppercase() }} · " +
+        "${settings.themeMode.name.lowercase().replaceFirstChar { it.uppercase() }} · " +
+        settings.surfaceStyle.name
+            .lowercase()
+            .replaceFirstChar { it.uppercase() }
+    GroupedList(title = stringResource(R.string.settings_appearance), modifier = modifier) {
+        SettingRow(
+            title = stringResource(R.string.settings_appearance_customize),
+            subtitle = summary,
+            icon = EqIcons.Palette,
+            onClick = { expanded = !expanded },
+            modifier = Modifier.testTag("settings_appearance_toggle"),
         )
+        if (expanded) {
+            EqDivider()
+            SettingsAppearanceContent(
+                settings = settings,
+                onUpdateSettings = onUpdateSettings,
+                onSelectIconLook = onSelectIconLook,
+                profileSex = profileSex,
+            )
+        }
     }
 }
 

@@ -128,12 +128,14 @@ fun TodayScreen(
         )
         if (!calmLayout) {
             item(key = "month") {
-                StepsMonthDeckCard(
-                    stepGoal = state.stepGoal,
-                    monthSteps = monthSteps,
-                    wellness = wellness,
-                    onOpenCalendar = onOpenCalendar,
-                )
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = EqSpacing.page)) {
+                    StepsMonthDeckCard(
+                        stepGoal = state.stepGoal,
+                        monthSteps = monthSteps,
+                        wellness = wellness,
+                        onOpenCalendar = onOpenCalendar,
+                    )
+                }
             }
         }
     }
@@ -363,9 +365,6 @@ private fun metricLabelRes(metric: String): Int =
         TodayMetrics.CALORIES -> R.string.today_metric_calories_eaten
         TodayMetrics.CALORIES_LEFT -> R.string.today_metric_calories_left
         TodayMetrics.SURPLUS -> R.string.today_metric_surplus
-        TodayMetrics.PROTEIN -> R.string.fuel_protein
-        TodayMetrics.CARBS -> R.string.fuel_carbs
-        TodayMetrics.FAT -> R.string.fuel_fat
         TodayMetrics.WATER -> R.string.today_metric_water
         TodayMetrics.SLEEP -> R.string.today_metric_sleep
         else -> R.string.today_metric_workout

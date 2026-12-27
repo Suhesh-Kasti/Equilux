@@ -554,7 +554,12 @@ private fun NavGraphBuilder.equiluxDestinations(
         })
     }
     composable<TrainRoute> {
-        TrainScreen(wellness = wellness, onUpdateWellness = onUpdateWellness, weekSteps = weekSteps)
+        TrainScreen(
+            wellness = wellness,
+            onUpdateWellness = onUpdateWellness,
+            weekSteps = weekSteps,
+            profile = profile,
+        )
     }
     composable<SettingsRoute> {
         SettingsScreen(

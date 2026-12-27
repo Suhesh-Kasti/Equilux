@@ -5,6 +5,7 @@ package com.equilux.app.feature.fuel
 import android.content.Context
 import android.util.Base64
 import com.equilux.core.data.ai.LlmHttpClient
+import com.equilux.core.domain.data.UserProfile
 import com.equilux.core.domain.ids.Ids
 import com.equilux.core.domain.security.SecretStore
 import com.equilux.core.domain.wellness.AiSettings
@@ -289,6 +290,75 @@ object AiController {
         val lower = message.lowercase()
         val invalidKey = lower.contains("401") || lower.contains("403") || lower.contains("api key rejected")
         return invalidKey || lastModelForKey
+    }
+
+    suspend fun generateWorkoutAdvice(
+        context: Context,
+        settings: AiSettings,
+        wellness: com.equilux.core.domain.wellness.WellnessSnapshot,
+        profile: UserProfile?,
+        overrideKey: String? = null,
+    ): Result<String> {
+        val keys = AiKeyStore.availableKeys(context, settings.baseUrl, overrideKey)
+        if (keys.isEmpty()) return Result.failure(IllegalStateException("Add an AI API key in Settings first."))
+        val models = candidateModels(settings)
+        val today = LocalDate.now()
+        val weekDay = today.dayOfWeek.value
+        val planned = wellness.plannedExercises.filter { it.weekday == weekDay }
+        val recent = wellness.workouts.filter { it.localDate >= today.minusDays(6).toString() }
+        val profileLine = profile?.let {
+            "Goal ${it.goal.name.lowercase()}, sex ${it.sex.name.lowercase()}, age approx " +
+                runCatching {
+                    java.time.Period
+                        .between(LocalDate.parse(it.birthDate), today)
+                        .years
+                }.getOrDefault(25) +
+                ", ${it.heightCm.roundToInt()} cm, ${it.weightKg.roundToInt()} kg, " +
+                "experience ${it.experience.name.lowercase()}."
+        } ?: "No profile."
+        val planLine = if (planned.isEmpty()) {
+            "No exercises selected for today."
+        } else {
+            planned.joinToString(
+                "; ",
+            ) { "${it.name} ${it.sets}x${it.reps} ${it.unit} (${it.muscleGroup}, ${it.equipment})" }
+        }
+        val prompt =
+            """
+            Give practical training advice for today in at most 90 words, plain text with 3-5 short lines.
+            $profileLine
+            Today's planned exercises: $planLine
+            Workouts in last 7 days: ${recent.size}, total minutes ${recent.sumOf { it.durationMinutes }}.
+            Include a brief warm-up, one form or pacing cue, and recovery or nutrition tip. No emoji, no medical claims.
+            """.trimIndent()
+        var lastError: Throwable? = null
+        for (key in keys) {
+            for (model in models) {
+                val result = entry(context).llmHttpClient().chat(
+                    protocol = settings.protocol,
+                    baseUrl = settings.baseUrl,
+                    apiKey = key,
+                    model = model,
+                    systemPrompt = "You are a certified strength and conditioning coach. Be concise and safe.",
+                    userPrompt = prompt,
+                    maxTokens = 500,
+                )
+                if (result.isSuccess) return result
+                val error = result.exceptionOrNull()
+                lastError = error
+                val message = error?.message.orEmpty()
+                android.util.Log.w(
+                    "EquiluxAI",
+                    "Coach model $model failed: ${LlmResponseParser.redact(message.take(200))}",
+                )
+                if (isConfigError(message)) return Result.failure(error ?: IllegalStateException(message))
+                if (isKeyError(message)) {
+                    handleKeyFailure(context, key, message)
+                    break
+                }
+            }
+        }
+        return Result.failure(lastError ?: IllegalStateException("AI coach is unavailable right now."))
     }
 
     private fun candidateModels(settings: AiSettings): List<String> {

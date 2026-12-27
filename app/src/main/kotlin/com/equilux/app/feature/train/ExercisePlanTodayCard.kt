@@ -1,5 +1,8 @@
 package com.equilux.app.feature.train
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,13 +12,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import com.equilux.app.R
+import com.equilux.core.design.components.EqBottomSheet
+import com.equilux.core.design.components.PillChip
+import com.equilux.core.design.components.PrimaryPillButton
 import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
@@ -28,6 +40,8 @@ fun ExercisePlanTodayCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalEqColors.current
+    val context = LocalContext.current
+    var selected by remember { mutableStateOf<com.equilux.core.domain.wellness.PlannedExercise?>(null) }
     val weekday = LocalDate.now().dayOfWeek.value
     val planned = wellness.plannedExercises.filter { it.weekday == weekday }
     val totalKcal = planned.sumOf { it.estimatedKcal }
@@ -64,7 +78,10 @@ fun ExercisePlanTodayCard(
         } else {
             planned.forEach { item ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selected = item }
+                        .padding(vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
                 ) {
@@ -94,4 +111,99 @@ fun ExercisePlanTodayCard(
             )
         }
     }
+
+    selected?.let { item ->
+        val cues = exerciseCues(item)
+        EqBottomSheet(visible = true, onDismiss = { selected = null }, title = item.name) {
+            Text(
+                text = "${item.muscleGroup} · ${item.equipment}",
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.accent,
+            )
+            Text(
+                text = stringResource(
+                    R.string.train_exercise_detail_summary,
+                    item.sets,
+                    item.reps,
+                    item.unit,
+                    item.estimatedKcal,
+                ),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+            )
+            Text(
+                text = stringResource(R.string.train_exercise_detail_targets, item.muscleGroup),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+            )
+            Text(
+                text = stringResource(R.string.train_exercise_detail_howto),
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = colors.ink,
+            )
+            cues.forEach { cue ->
+                Text(
+                    text = "• $cue",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.ink,
+                )
+            }
+            PrimaryPillButton(
+                text = stringResource(R.string.train_exercise_watch_video),
+                onClick = {
+                    val query = Uri.encode("${item.name} exercise proper form")
+                    val intent =
+                        Intent(Intent.ACTION_VIEW, "https://www.youtube.com/results?search_query=$query".toUri())
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PillChip(text = stringResource(R.string.health_rationale_close), onClick = { selected = null })
+        }
+    }
 }
+
+private fun exerciseCues(item: com.equilux.core.domain.wellness.PlannedExercise): List<String> =
+    when (item.muscleGroup) {
+        "Chest" -> listOf(
+            "Brace your core and keep shoulder blades set before pressing.",
+            "Lower under control for 2 seconds and press without bouncing.",
+            "Use a full comfortable range; stop 1-2 reps before failure.",
+        )
+
+        "Back" -> listOf(
+            "Start each pull by setting the shoulder blades down and back.",
+            "Keep the torso stable and pull with the elbows, not the hands.",
+            "Lower slowly and keep the spine neutral throughout.",
+        )
+
+        "Legs" -> listOf(
+            "Brace your core, keep knees tracking over toes and chest proud.",
+            "Control the lowering phase for 2-3 seconds and drive through mid-foot.",
+            "Use a depth you can own with a neutral spine.",
+        )
+
+        "Shoulders" -> listOf(
+            "Keep ribs down and core tight so the lower back does not arch.",
+            "Move smoothly with control, avoiding momentum.",
+            "Stop if you feel pinching; use a lighter weight or smaller range.",
+        )
+
+        "Arms" -> listOf(
+            "Keep the upper arm steady and only move from the elbow.",
+            "Squeeze at the top briefly and lower with control.",
+            "Use full range without swinging the weight.",
+        )
+
+        "Core" -> listOf(
+            "Breathe steadily and keep the lower back neutral.",
+            "Move slowly and stop when you cannot maintain good position.",
+            "Quality reps beat rushing; rest between sets.",
+        )
+
+        else -> listOf(
+            "Warm up for 5 minutes and use steady controlled breathing.",
+            "Keep good posture and stop if you feel pain or dizziness.",
+            "Cool down gradually and hydrate after the session.",
+        )
+    }

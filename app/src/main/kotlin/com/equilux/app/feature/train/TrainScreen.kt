@@ -29,6 +29,7 @@ import com.equilux.core.design.tokens.EqSizes
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
 import com.equilux.core.domain.data.StepDay
+import com.equilux.core.domain.data.UserProfile
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import java.time.LocalDate
 
@@ -38,6 +39,7 @@ fun TrainScreen(
     wellness: WellnessSnapshot = WellnessSnapshot(),
     onUpdateWellness: (((WellnessSnapshot) -> WellnessSnapshot) -> Unit)? = null,
     weekSteps: List<StepDay> = emptyList(),
+    profile: UserProfile? = null,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var selectedDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfMonth) }
@@ -72,6 +74,14 @@ fun TrainScreen(
             )
         }
         item { ExercisePlanTodayCard(wellness = wellness, modifier = horizontal) }
+        item {
+            WorkoutCoachCard(
+                wellness = wellness,
+                onUpdateWellness = onUpdateWellness,
+                profile = profile,
+                modifier = horizontal,
+            )
+        }
         item {
             Text(
                 text = stringResource(R.string.train_plan_settings_hint),

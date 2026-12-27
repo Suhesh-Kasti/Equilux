@@ -774,4 +774,13 @@
     <string name="train_workout_default">Workout</string>
     <string name="train_plan_settings_hint">Manage your daily exercises, sets and reps in Settings > Exercise plan.</string>
     <string name="health_wearables_note">Wearables: data from Wear OS, OHealth, Fitbit, Samsung Health and Garmin syncs through Health Connect.</string>
+    <string name="settings_appearance_customize">Appearance &amp; theme</string>
+    <string name="train_coach_title">AI training coach</string>
+    <string name="train_coach_subtitle">Uses your goal, profile, today&#8217;s exercises and recent training to suggest warm-up, pacing and recovery.</string>
+    <string name="train_coach_action">Ask AI coach</string>
+    <string name="train_coach_thinking">Thinking…</string>
+    <string name="train_exercise_detail_summary" tools:ignore="PluralsCandidate">%1$d sets × %2$d %3$s · ~%4$d kcal</string>
+    <string name="train_exercise_detail_targets">Targets: %1$s</string>
+    <string name="train_exercise_detail_howto">How to do it</string>
+    <string name="train_exercise_watch_video">Watch demo video</string>
 </resources>

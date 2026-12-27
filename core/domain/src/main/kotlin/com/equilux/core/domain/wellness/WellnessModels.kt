@@ -111,6 +111,8 @@ data class WellnessSnapshot(
     val sleepStartedAt: Long? = null,
     val pillReminders: List<PillReminder> = emptyList(),
     val plannedExercises: List<PlannedExercise> = emptyList(),
+    val workoutAdvice: String = "",
+    val workoutAdviceDate: String = "",
 ) {
     fun waterFor(localDate: String): Int = waterByDate[localDate] ?: 0
 
