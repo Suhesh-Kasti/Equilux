@@ -27,7 +27,6 @@ import com.equilux.app.feature.fuel.FuelAiCard
 import com.equilux.app.feature.move.HealthConnectCard
 import com.equilux.app.update.UpdateSettingsCard
 import com.equilux.app.update.UpdateViewModel
-import com.equilux.core.design.components.EqDialog
 import com.equilux.core.design.components.EqDivider
 import com.equilux.core.design.components.EqTopBar
 import com.equilux.core.design.components.GroupedList
@@ -142,13 +141,7 @@ fun SettingsScreen(
         CycleTrackingDialog(onDismiss = { showCycle = false })
     }
     if (showAbout) {
-        EqDialog(
-            visible = true,
-            onDismiss = { showAbout = false },
-            title = stringResource(R.string.settings_about_row),
-            text = stringResource(R.string.about_dialog_body),
-            dismissLabel = stringResource(R.string.health_rationale_close),
-        )
+        AboutEquiluxDialog(onDismiss = { showAbout = false })
     }
 }
 

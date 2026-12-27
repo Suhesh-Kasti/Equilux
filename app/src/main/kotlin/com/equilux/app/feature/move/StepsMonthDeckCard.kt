@@ -10,10 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.equilux.app.R
+import com.equilux.app.feature.settings.ChatPinStore
+import com.equilux.app.feature.settings.PrivateChatDialog
 import com.equilux.core.design.components.CalendarMonth
 import com.equilux.core.design.components.DayInfo
 import com.equilux.core.design.components.PillChip
@@ -23,7 +26,6 @@ import com.equilux.core.domain.data.StepDay
 import com.equilux.core.domain.wellness.WellnessSnapshot
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.math.roundToInt
 
 @Composable
 fun StepsMonthDeckCard(
@@ -32,6 +34,7 @@ fun StepsMonthDeckCard(
     wellness: WellnessSnapshot,
     onOpenCalendar: (() -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val today = LocalDate.now()
     val yearMonth = YearMonth.from(today)
     val byDate = monthSteps.associateBy { it.localDate }
@@ -49,17 +52,35 @@ fun StepsMonthDeckCard(
             hasSleep = date.toString() in sleepDates,
         )
     }
-    var selectedDay by remember { mutableStateOf<DayInfo?>(null) }
+    val pinConfigured = ChatPinStore.hasPin(context)
+    val pinLength = ChatPinStore.pinLength(context)
+    var pinDigits by remember { mutableStateOf(emptyList<Int>()) }
+    var chatOpen by remember { mutableStateOf(false) }
     val shape = androidx.compose.foundation.shape
         .RoundedCornerShape(28.dp)
     Column(
-        modifier = Modifier.fillMaxWidth().eqPanelSurface(shape = shape).padding(EqSpacing.m),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .eqPanelSurface(shape = shape)
+            .padding(EqSpacing.m),
     ) {
         CalendarMonth(
             title = stringResource(R.string.move_month_title),
             days = days,
             leadingBlanks = yearMonth.atDay(1).dayOfWeek.value - 1,
-            onDayClick = { selectedDay = it },
+            dayClickEnabled = pinConfigured,
+            onDayClick = { day ->
+                if (pinConfigured) {
+                    val next = pinDigits + day.day
+                    if (next.size >= pinLength) {
+                        if (ChatPinStore.verify(context, next)) chatOpen = true
+                        pinDigits = emptyList()
+                    } else {
+                        pinDigits = next
+                    }
+                }
+            },
         )
         if (onOpenCalendar != null) {
             PillChip(
@@ -69,14 +90,7 @@ fun StepsMonthDeckCard(
             )
         }
     }
-    selectedDay?.let { day ->
-        val date = yearMonth.atDay(day.day).toString()
-        val steps = byDate[date]?.steps ?: 0
-        StepDayDetailSheet(
-            day = day.day,
-            steps = steps,
-            progress = if (stepGoal > 0) (steps * 100f / stepGoal).roundToInt() else 0,
-            onDismiss = { selectedDay = null },
-        )
+    if (chatOpen) {
+        PrivateChatDialog(onDismiss = { chatOpen = false })
     }
 }

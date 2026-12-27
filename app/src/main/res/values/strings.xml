@@ -795,4 +795,17 @@
     <string name="exercise_plan_custom_save">Add to plan</string>
     <string name="train_exercise_ai_details">AI details</string>
     <string name="train_exercise_ai_thinking">Asking AI…</string>
+    <string name="about_logo_pin_hint">Tap the Equilux logo to set a private chat PIN (numbers 1 to 28)</string>
+    <string name="about_pin_save">Save PIN</string>
+    <string name="about_pin_clear">Remove PIN</string>
+    <string name="chat_title">Private chat</string>
+    <string name="chat_encryption_note">Private local vault encrypted with Android Keystore AES-GCM. PIN on This month unlocks it.</string>
+    <string name="chat_edit">Edit</string>
+    <string name="chat_delete_me">Delete for me</string>
+    <string name="chat_delete_both">Delete for both</string>
+    <string name="chat_save_edit">Save</string>
+    <string name="chat_message_hint">Message</string>
+    <string name="chat_schedule_min">Delay min</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_deleted_message">Message deleted for both</string>
 </resources>

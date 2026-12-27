@@ -163,6 +163,7 @@ fun CalendarMonth(
     days: List<DayInfo>,
     modifier: Modifier = Modifier,
     leadingBlanks: Int = 0,
+    dayClickEnabled: Boolean = true,
     onDayClick: (DayInfo) -> Unit = {},
 ) {
     val colors = LocalEqColors.current
@@ -208,7 +209,11 @@ fun CalendarMonth(
                         DayCell(
                             info = info,
                             modifier = Modifier.weight(1f).aspectRatio(1f),
-                            onClick = { onDayClick(info) },
+                            onClick = if (dayClickEnabled) {
+                                { onDayClick(info) }
+                            } else {
+                                null
+                            },
                         )
                     } else {
                         Spacer(modifier = Modifier.weight(1f).aspectRatio(1f))

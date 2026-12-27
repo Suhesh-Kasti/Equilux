@@ -89,6 +89,7 @@ private fun UpdateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .eqGlassSurface(shape = RoundedCornerShape(30.dp), elevated = true)
+                    .clip(RoundedCornerShape(30.dp))
                     .testTag("update_dialog"),
             ) {
                 UpdateDialogHeader(manifest = manifest)
@@ -142,6 +143,7 @@ private fun UpdateDialogHeader(manifest: UpdateManifest) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
             .background(
                 Brush.linearGradient(
                     listOf(
