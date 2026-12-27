@@ -57,6 +57,7 @@ fun SecretPrivacyDialog(onDismiss: () -> Unit) {
     var length by rememberSaveable { mutableStateOf(ChatPinStore.pinLength(context)) }
     var timeout by rememberSaveable { mutableStateOf(ChatLockStore.timeoutMinutes(context)) }
     var style by rememberSaveable { mutableStateOf(ChatLockStore.disguiseStyle(context)) }
+    var wallpaper by rememberSaveable { mutableStateOf(ChatLockStore.chatWallpaper(context)) }
     var notice by rememberSaveable { mutableStateOf("") }
 
     fun enterGateDigit(day: Int) {
@@ -203,6 +204,38 @@ fun SecretPrivacyDialog(onDismiss: () -> Unit) {
                                         notice = "Locked notification style updated."
                                     },
                                     modifier = Modifier.testTag("secret_style_$value"),
+                                )
+                            }
+                        }
+                        Text(
+                            "Chat background",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.ink,
+                        )
+                        Text(
+                            "Used across the chat list and conversations. Theme colours follow the app theme. App wallpaper uses your current Equilux wallpaper when one is set.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.secondaryText,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listOf(
+                                "doodle" to "Doodle",
+                                "app" to "App wallpaper",
+                                "gradient" to "Gradient",
+                                "deep" to "Deep",
+                            ).forEach { (value, label) ->
+                                PillChip(
+                                    text = label,
+                                    selected = wallpaper == value,
+                                    onClick = {
+                                        ChatLockStore.setChatWallpaper(context, value)
+                                        wallpaper = value
+                                        notice = "Chat background saved."
+                                    },
+                                    modifier = Modifier.testTag("secret_wallpaper_$value"),
                                 )
                             }
                         }

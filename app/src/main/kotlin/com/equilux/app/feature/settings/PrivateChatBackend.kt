@@ -178,6 +178,64 @@ object ChatLockStore {
         mapPut(context, "incoming_request_ids", email, id)
     }
 
+    fun isMuted(
+        context: Context,
+        email: String,
+    ): Boolean = mapGet(context, "muted_peers", email) == "1"
+
+    fun setMuted(
+        context: Context,
+        email: String,
+        muted: Boolean,
+    ) {
+        mapPut(context, "muted_peers", email, if (muted) "1" else "")
+    }
+
+    fun isArchived(
+        context: Context,
+        email: String,
+    ): Boolean = mapGet(context, "archived_peers", email) == "1"
+
+    fun setArchived(
+        context: Context,
+        email: String,
+        archived: Boolean,
+    ) {
+        mapPut(context, "archived_peers", email, if (archived) "1" else "")
+    }
+
+    fun pinnedMessage(
+        context: Context,
+        email: String,
+    ): String = mapGet(context, "pinned_messages", email)
+
+    fun setPinnedMessage(
+        context: Context,
+        email: String,
+        messageId: String,
+    ) {
+        mapPut(context, "pinned_messages", email, messageId)
+    }
+
+    fun chatWallpaper(context: Context): String = prefs(context).getString("chat_wallpaper", "doodle").orEmpty()
+
+    fun setChatWallpaper(
+        context: Context,
+        mode: String,
+    ) {
+        prefs(context).edit { putString("chat_wallpaper", mode) }
+    }
+
+    fun installedPacks(context: Context): Set<String> =
+        prefs(context).getStringSet("sticker_packs", setOf("companion", "icons")).orEmpty()
+
+    fun setInstalledPacks(
+        context: Context,
+        packs: Set<String>,
+    ) {
+        prefs(context).edit { putStringSet("sticker_packs", packs) }
+    }
+
     fun allPeers(context: Context): Set<String> {
         val out = linkedSetOf<String>()
         val p = prefs(context)
@@ -739,16 +797,26 @@ internal object PrivateChatNotifier {
             postDisguised(context, manager, open)
             return
         }
+        val history = runCatching {
+            ChatVault
+                .load(context)
+                .filter { it.peer == senderEmail && !it.mine && !it.deletedForBoth }
+                .sortedBy { it.ts }
+                .takeLast(4)
+        }.getOrDefault(emptyList())
+        val entries: List<Triple<Long, String, String>> = if (history.isNotEmpty()) {
+            history.map { Triple(it.ts, it.peer, messagePreview(it)) }
+        } else {
+            synchronized(unread) { unread.toList().takeLast(4).map { Triple(it.ts, it.sender, it.text) } }
+        }
         val style = NotificationCompat.MessagingStyle("Equilux")
-        synchronized(unread) {
-            unread.toList().forEach { item ->
-                val person = CorePerson
-                    .Builder()
-                    .setName("Equilux")
-                    .setKey(item.sender)
-                    .build()
-                style.addMessage(item.text, item.ts, person)
-            }
+        entries.forEach { (ts, sender, preview) ->
+            val person = CorePerson
+                .Builder()
+                .setName("Equilux")
+                .setKey(sender)
+                .build()
+            style.addMessage(preview, ts, person)
         }
         val replyIntent = Intent(context, ChatReplyReceiver::class.java).apply {
             action = ACTION_CHAT_REPLY
@@ -779,6 +847,8 @@ internal object PrivateChatNotifier {
             .Builder(context, CHANNEL_CHAT)
             .setSmallIcon(R.drawable.ic_stat_equilux)
             .setStyle(style)
+            .setSubText("${entries.size.coerceAtLeast(1)} recent messages")
+            .setNumber(entries.size.coerceAtLeast(1))
             .addAction(replyAction)
             .setContentIntent(open)
             .setAutoCancel(true)
@@ -917,6 +987,7 @@ internal object ChatSync {
         mime: String = "",
         durationMs: Long = 0L,
         replyTo: String = "",
+        forwarded: Boolean = false,
     ): String? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -928,6 +999,7 @@ internal object ChatSync {
                 if (mime.isNotBlank()) payload.put("mime", mime)
                 if (durationMs > 0L) payload.put("durationMs", durationMs)
                 if (replyTo.isNotBlank()) payload.put("replyTo", replyTo)
+                if (forwarded) payload.put("forwarded", true)
                 ChatApi.send(context, peerEmail, payload.toString(), scheduledAt)
             }.onFailure {
                 lastError = it.message ?: it.javaClass.simpleName
@@ -1055,6 +1127,7 @@ internal object ChatSync {
                     mime = payload?.optString("mime").orEmpty(),
                     durationMs = payload?.optLong("durationMs", 0L) ?: 0L,
                     replyToText = payload?.optString("replyTo").orEmpty(),
+                    forwarded = payload?.optBoolean("forwarded", false) ?: false,
                 )
             }
             if (newMessages.isNotEmpty()) {
@@ -1062,6 +1135,7 @@ internal object ChatSync {
                 val merged = existing + newMessages.filter { n -> existing.none { it.id == n.id } }
                 ChatVault.save(context, merged)
                 newMessages.forEach { last ->
+                    if (ChatLockStore.isMuted(context, last.peer)) return@forEach
                     val preview = when (last.mediaType) {
                         "image" -> "Photo"
                         "video" -> "Video"
@@ -1253,7 +1327,7 @@ internal object ChatRealtime {
                                         ).optString("clientId")
                                     }.getOrDefault("")
                                     if (clientId.isNotBlank()) subscribe(session, clientId)
-                                } else if (event.startsWith("collections/")) {
+                                } else if (event.startsWith("chat_messages") || event.startsWith("chat_requests")) {
                                     kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
                                         runCatching { ChatSync.pickup(context) }
                                     }
@@ -1285,7 +1359,7 @@ internal object ChatRealtime {
     ) {
         val body = JSONObject()
             .put("clientId", clientId)
-            .put("subscriptions", org.json.JSONArray(listOf("collections/chat_messages", "collections/chat_requests")))
+            .put("subscriptions", org.json.JSONArray(listOf("chat_messages/*", "chat_requests/*")))
             .toString()
         val conn = (URL(session.baseUrl + "/api/realtime").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

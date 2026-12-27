@@ -3,6 +3,7 @@
 package com.equilux.app.feature.settings
 
 import android.media.MediaPlayer
+import android.media.PlaybackParams
 import android.view.ViewGroup
 import android.widget.MediaController
 import android.widget.VideoView
@@ -13,12 +14,15 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -87,6 +96,12 @@ internal fun MessageRow(
     onEdit: () -> Unit,
     onDeleteMe: () -> Unit,
     onDeleteBoth: () -> Unit,
+    selectionMode: Boolean = false,
+    multiSelected: Boolean = false,
+    onToggleSelect: () -> Unit = {},
+    pinned: Boolean = false,
+    onPin: () -> Unit = {},
+    onSelectMode: () -> Unit = {},
 ) {
     val colors = LocalEqColors.current
     val mine = message.mine
@@ -122,10 +137,16 @@ internal fun MessageRow(
                         .widthIn(max = 310.dp)
                         .clip(shape)
                         .background(bubbleColor)
-                        .then(if (selected) Modifier.border(1.5.dp, colors.accent, shape) else Modifier)
-                        .combinedClickable(
+                        .then(
+                            if (multiSelected || selected) {
+                                Modifier.border(if (multiSelected) 2.dp else 1.5.dp, colors.accent, shape)
+                            } else {
+                                Modifier
+                            },
+                        ).combinedClickable(
                             onClick = {
                                 when {
+                                    selectionMode -> onToggleSelect()
                                     companionSticker != null -> companionPlay++
                                     message.mediaType.isNotBlank() && !message.deletedForBoth -> onOpenMedia()
                                     else -> onReply()
@@ -143,6 +164,21 @@ internal fun MessageRow(
                         "Scheduled"
                     }
                     val textColor = if (mine) colors.onAccent else colors.ink
+                    if (selectionMode) {
+                        Text(
+                            text = if (multiSelected) "Selected" else "Tap to select",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (mine) colors.onAccent.copy(alpha = 0.85f) else colors.accent,
+                        )
+                    }
+                    if (message.forwarded && !message.deletedForBoth) {
+                        Text(
+                            text = "Forwarded",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (mine) colors.onAccent.copy(alpha = 0.8f) else colors.accent,
+                            modifier = Modifier.padding(bottom = 2.dp),
+                        )
+                    }
                     if (message.replyToText.isNotBlank() && !message.deletedForBoth) {
                         ReplyQuote(message.replyToText, mine)
                     }
@@ -243,6 +279,9 @@ internal fun MessageRow(
                         onEdit = onEdit,
                         onDeleteMe = onDeleteMe,
                         onDeleteBoth = onDeleteBoth,
+                        pinned = pinned,
+                        onPin = onPin,
+                        onSelectMode = onSelectMode,
                     )
                 }
             }
@@ -364,6 +403,9 @@ private fun MessageActionMenu(
     onEdit: () -> Unit,
     onDeleteMe: () -> Unit,
     onDeleteBoth: () -> Unit,
+    pinned: Boolean,
+    onPin: () -> Unit,
+    onSelectMode: () -> Unit,
 ) {
     val colors = LocalEqColors.current
     Column(
@@ -393,6 +435,8 @@ private fun MessageActionMenu(
                 )
             }
         }
+        ActionRow(EqIcons.Flag, if (pinned) "Unpin" else "Pin", "chat_pin", onPin)
+        ActionRow(EqIcons.CheckCircle, "Select", "chat_select", onSelectMode)
         if (message.mediaType.isBlank()) {
             ActionRow(
                 EqIcons.Edit,
@@ -480,6 +524,9 @@ private fun VoiceContent(message: ChatMessage) {
     val tint = if (mine) colors.onAccent else colors.ink
     var playing by remember(message.id) { mutableStateOf(false) }
     var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
+    var progress by remember(message.id) { mutableStateOf(0f) }
+    var speed by remember(message.id) { mutableStateOf(1f) }
+    val bars = remember { listOf(8, 14, 10, 18, 12, 16, 9, 15, 11, 7, 13, 9, 16, 10) }
 
     fun stopPlayback() {
         runCatching { player?.stop() }
@@ -487,60 +534,151 @@ private fun VoiceContent(message: ChatMessage) {
         player = null
         playing = false
     }
+
+    fun applySpeed(
+        mp: MediaPlayer,
+        value: Float,
+    ) {
+        runCatching { mp.playbackParams = (mp.playbackParams ?: PlaybackParams()).setSpeed(value) }
+    }
+
+    fun seekTo(fraction: Float) {
+        val mp = player ?: return
+        val total = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(message.durationMs.toInt())
+        if (total > 0) {
+            val clamped = fraction.coerceIn(0f, 1f)
+            runCatching { mp.seekTo((total * clamped).toInt()) }
+            progress = clamped
+        }
+    }
+
+    LaunchedEffect(playing) {
+        while (playing) {
+            val mp = player
+            if (mp != null) {
+                val total = runCatching { mp.duration }.getOrDefault(0).coerceAtLeast(message.durationMs.toInt())
+                if (total >
+                    0
+                ) {
+                    progress =
+                        runCatching { mp.currentPosition.toFloat() / total }.getOrDefault(progress).coerceIn(0f, 1f)
+                }
+            }
+            delay(100)
+        }
+    }
     DisposableEffect(message.id) { onDispose { stopPlayback() } }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.testTag("chat_voice_bubble"),
     ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .clip(CircleShape)
-                .background(if (mine) colors.onAccent.copy(alpha = 0.2f) else colors.accentContainer)
-                .clickable {
-                    if (playing) {
-                        stopPlayback()
-                    } else {
-                        val file = ChatMediaStore.writeTemp(context, message.id, "m4a", message.mediaBase64)
-                        if (file != null) {
-                            runCatching {
-                                val mp = MediaPlayer()
-                                mp.setDataSource(file.absolutePath)
-                                mp.prepare()
-                                mp.setOnCompletionListener {
-                                    runCatching { mp.release() }
-                                    player = null
-                                    playing = false
-                                }
-                                mp.start()
-                                player = mp
-                                playing = true
-                            }.onFailure { stopPlayback() }
-                        }
-                    }
-                }.testTag("chat_voice_play"),
-            contentAlignment = Alignment.Center,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                if (playing) ChatIcons.Pause else ChatIcons.Play,
-                contentDescription = "Voice note",
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(6, 12, 8, 16, 10, 14, 7, 12, 9, 5).forEach { h ->
-                Box(
-                    Modifier
-                        .width(2.dp)
-                        .height(h.dp)
-                        .clip(CircleShape)
-                        .background(tint.copy(alpha = 0.65f)),
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(if (mine) colors.onAccent.copy(alpha = 0.2f) else colors.accentContainer)
+                    .clickable {
+                        if (playing) {
+                            stopPlayback()
+                        } else {
+                            val file = ChatMediaStore.writeTemp(context, message.id, "m4a", message.mediaBase64)
+                            if (file != null) {
+                                runCatching {
+                                    val mp = MediaPlayer()
+                                    mp.setDataSource(file.absolutePath)
+                                    mp.prepare()
+                                    applySpeed(mp, speed)
+                                    mp.setOnCompletionListener {
+                                        progress = 0f
+                                        playing = false
+                                        runCatching { mp.seekTo(0) }
+                                    }
+                                    mp.start()
+                                    player = mp
+                                    playing = true
+                                    applySpeed(mp, speed)
+                                }.onFailure { stopPlayback() }
+                            }
+                        }
+                    }.testTag("chat_voice_play"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (playing) ChatIcons.Pause else ChatIcons.Play,
+                    contentDescription = "Voice note",
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
                 )
             }
+            Canvas(
+                modifier = Modifier
+                    .width(150.dp)
+                    .height(30.dp)
+                    .pointerInput(message.id) {
+                        detectTapGestures { offset -> seekTo(offset.x / size.width) }
+                    }.pointerInput(message.id) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            seekTo(change.position.x / size.width)
+                        }
+                    }.testTag("chat_voice_waveform"),
+            ) {
+                val step = size.width / bars.size
+                val barWidth = step * 0.42f
+                val maxH = size.height * 0.86f
+                bars.forEachIndexed { index, h ->
+                    val frac = h / 18f
+                    val left = index * step + (step - barWidth) / 2f
+                    val height = maxH * frac
+                    val top = (size.height - height) / 2f
+                    val played = (index + 0.5f) / bars.size <= progress
+                    drawRoundRect(
+                        color = tint.copy(alpha = if (played) 1f else 0.38f),
+                        topLeft = Offset(left, top),
+                        size = Size(barWidth, height),
+                        cornerRadius = CornerRadius(barWidth / 2f),
+                    )
+                }
+            }
+            Text(
+                text = "${((progress * message.durationMs) / 1000).toInt()}s / ${message.durationMs / 1000}s",
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+            )
         }
-        Text("${message.durationMs / 1000}s", style = MaterialTheme.typography.labelSmall, color = tint)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "${if (speed == 1f) {
+                    "1"
+                } else if (speed == 1.5f) {
+                    "1.5"
+                } else {
+                    "2"
+                }}x",
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = tint,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background((if (mine) colors.onAccent else colors.ink).copy(alpha = 0.12f))
+                    .clickable {
+                        speed = when (speed) {
+                            1f -> 1.5f
+                            1.5f -> 2f
+                            else -> 1f
+                        }
+                        player?.let { applySpeed(it, speed) }
+                    }.padding(horizontal = 8.dp, vertical = 3.dp)
+                    .testTag("chat_voice_speed"),
+            )
+        }
     }
 }
 

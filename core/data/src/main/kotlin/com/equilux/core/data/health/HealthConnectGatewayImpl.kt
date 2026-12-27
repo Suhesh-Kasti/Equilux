@@ -81,14 +81,36 @@ class HealthConnectGatewayImpl(
 
     override suspend fun readHourly(date: LocalDate): List<Int> =
         withContext(Dispatchers.IO) {
-            if (client == null) return@withContext emptyList()
+            val active = client ?: return@withContext emptyList()
             val zone = ZoneId.systemDefault()
-            (0 until 24).map { hour ->
-                val start = date.atStartOfDay(zone).plusHours(hour.toLong()).toInstant()
-                val end = start.plusSeconds(3600)
-                val totals = aggregateRange(start, end) ?: return@map 0
-                totals.steps.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            val start = date.atStartOfDay(zone).toInstant()
+            val end = date.plusDays(1).atStartOfDay(zone).toInstant()
+            val records = runCatching {
+                readAllRecords(
+                    active,
+                    StepsRecord::class,
+                    start,
+                    end,
+                )
+            }.getOrDefault(emptyList())
+            val buckets = LongArray(24)
+            for (record in records) {
+                if (record.count <= 0) continue
+                val recordStart = maxOf(record.startTime, start)
+                val recordEnd = minOf(record.endTime, end)
+                val totalMs = (recordEnd.toEpochMilli() - recordStart.toEpochMilli()).coerceAtLeast(1L)
+                var cursor = recordStart
+                while (cursor < recordEnd) {
+                    val zoned = cursor.atZone(zone)
+                    val nextHour = zoned.truncatedTo(java.time.temporal.ChronoUnit.HOURS).plusHours(1).toInstant()
+                    val sliceEnd = minOf(recordEnd, nextHour)
+                    val sliceMs = (sliceEnd.toEpochMilli() - cursor.toEpochMilli()).coerceAtLeast(1L)
+                    val share = (record.count * sliceMs) / totalMs
+                    buckets[zoned.hour] = buckets[zoned.hour] + share
+                    cursor = sliceEnd
+                }
             }
+            buckets.map { it.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
         }
 
     override suspend fun hasSleepPermission(): Boolean =

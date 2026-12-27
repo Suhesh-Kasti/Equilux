@@ -49,6 +49,7 @@ internal data class ChatMessage(
     val delivered: Boolean = false,
     val replyToText: String = "",
     val reaction: String = "",
+    val forwarded: Boolean = false,
 )
 
 internal object ChatVault {
@@ -82,6 +83,7 @@ internal object ChatVault {
                     delivered = o.optBoolean("delivered", false),
                     replyToText = o.optString("replyToText", ""),
                     reaction = o.optString("reaction", ""),
+                    forwarded = o.optBoolean("forwarded", false),
                 )
             }
             out
@@ -112,7 +114,8 @@ internal object ChatVault {
                     .put("durationMs", m.durationMs)
                     .put("delivered", m.delivered)
                     .put("replyToText", m.replyToText)
-                    .put("reaction", m.reaction),
+                    .put("reaction", m.reaction)
+                    .put("forwarded", m.forwarded),
             )
         }
         runCatching {
@@ -308,8 +311,141 @@ internal val stickerItems = listOf(
     StickerItem("water", EqIcons.WaterDrop, Color(0xFF38BDF8)),
     StickerItem("sleep", EqIcons.Sleep, Color(0xFF8B7CF6)),
     StickerItem("check", EqIcons.CheckCircle, Color(0xFF34D399)),
+    StickerItem("steps", EqIcons.MoveSteps, Color(0xFF60A5FA)),
+    StickerItem("train", EqIcons.Train, Color(0xFFF97316)),
+    StickerItem("fuel", EqIcons.Fuel, Color(0xFFF59E0B)),
+    StickerItem("timer", EqIcons.Timer, Color(0xFF14B8A6)),
+    StickerItem("flag", EqIcons.Flag, Color(0xFFEC4899)),
+    StickerItem("starred", EqIcons.Star, Color(0xFFFACC15)),
 )
 internal val stickerByKey = stickerItems.associateBy { it.key }
+
+internal data class StickerPack(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val keys: List<String>,
+)
+
+internal val stickerPacks = listOf(
+    StickerPack("companion", "Equilux companions", "Animated mascots and moods", emptyList()),
+    StickerPack(
+        "icons",
+        "Everyday icons",
+        "Heart, star, sparkle, fire and more",
+        listOf("heart", "star", "sparkle", "fire", "bolt", "water", "sleep", "check"),
+    ),
+    StickerPack(
+        "fitness",
+        "Move. Fuel. Rest.",
+        "Steps, train, fuel, timer and goal",
+        listOf("steps", "train", "fuel", "timer", "flag", "starred"),
+    ),
+)
+
+internal object ChatBackup {
+    private const val ITERATIONS = 60_000
+
+    fun export(
+        context: Context,
+        passphrase: String,
+    ): String {
+        val json = JSONArray()
+        ChatVault.load(context).forEach { m ->
+            json.put(
+                JSONObject()
+                    .put("id", m.id)
+                    .put("text", m.text)
+                    .put("ts", m.ts)
+                    .put("mine", m.mine)
+                    .put("deletedForBoth", m.deletedForBoth)
+                    .put("editedAt", m.editedAt)
+                    .put("scheduledAt", m.scheduledAt)
+                    .put("sticker", m.sticker)
+                    .put("peer", m.peer)
+                    .put("remoteId", m.remoteId)
+                    .put("mediaType", m.mediaType)
+                    .put("mediaBase64", m.mediaBase64)
+                    .put("mime", m.mime)
+                    .put("durationMs", m.durationMs)
+                    .put("delivered", m.delivered)
+                    .put("replyToText", m.replyToText)
+                    .put("reaction", m.reaction)
+                    .put("forwarded", m.forwarded),
+            )
+        }
+        val salt = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        val iv = ByteArray(12).also { java.security.SecureRandom().nextBytes(it) }
+        val key = deriveKey(passphrase, salt)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(json.toString().toByteArray(Charsets.UTF_8))
+        return JSONObject()
+            .put("format", "equilux-chat-backup")
+            .put("version", 1)
+            .put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+            .put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
+            .put("data", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .toString()
+    }
+
+    fun import(
+        context: Context,
+        payload: String,
+        passphrase: String,
+    ): Int {
+        val obj = JSONObject(payload)
+        require(obj.optString("format") == "equilux-chat-backup") { "Not an Equilux chat backup." }
+        val salt = Base64.decode(obj.getString("salt"), Base64.NO_WRAP)
+        val iv = Base64.decode(obj.getString("iv"), Base64.NO_WRAP)
+        val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(
+            javax.crypto.Cipher.DECRYPT_MODE,
+            deriveKey(passphrase, salt),
+            javax.crypto.spec.GCMParameterSpec(128, iv),
+        )
+        val list =
+            JSONArray(String(cipher.doFinal(Base64.decode(obj.getString("data"), Base64.NO_WRAP)), Charsets.UTF_8))
+        val existing = ChatVault.load(context).associateBy { it.id }.toMutableMap()
+        for (i in 0 until list.length()) {
+            val o = list.getJSONObject(i)
+            existing[o.getString("id")] = ChatMessage(
+                id = o.getString("id"),
+                text = o.optString("text"),
+                ts = o.optLong("ts"),
+                mine = o.optBoolean("mine", true),
+                deletedForBoth = o.optBoolean("deletedForBoth", false),
+                editedAt = o.optLong("editedAt"),
+                scheduledAt = o.optLong("scheduledAt"),
+                sticker = o.optBoolean("sticker", false),
+                peer = o.optString("peer"),
+                remoteId = o.optString("remoteId"),
+                mediaType = o.optString("mediaType"),
+                mediaBase64 = o.optString("mediaBase64"),
+                mime = o.optString("mime"),
+                durationMs = o.optLong("durationMs"),
+                delivered = o.optBoolean("delivered", false),
+                replyToText = o.optString("replyToText"),
+                reaction = o.optString("reaction"),
+                forwarded = o.optBoolean("forwarded", false),
+            )
+        }
+        ChatVault.save(context, existing.values.sortedBy { it.ts })
+        return list.length()
+    }
+
+    private fun deriveKey(
+        passphrase: String,
+        salt: ByteArray,
+    ): javax.crypto.SecretKey {
+        val spec = javax.crypto.spec.PBEKeySpec(passphrase.toCharArray(), salt, ITERATIONS, 256)
+        val bytes = javax.crypto.SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec)
+            .encoded
+        return javax.crypto.spec.SecretKeySpec(bytes, "AES")
+    }
+}
 
 internal val emojiStickers = listOf(
     intArrayOf(0x1F600),
@@ -382,4 +518,14 @@ internal object ChatMediaStore {
             val bytes = Base64.decode(base64, Base64.NO_WRAP)
             File(context.cacheDir, "chat_$id.$extension").apply { writeBytes(bytes) }
         }.getOrNull()
+}
+
+internal object ChunkStore {
+    fun aliasOrContact(
+        context: Context,
+        email: String,
+    ): String {
+        val alias = ChatLockStore.aliasFor(context, email)
+        return alias.ifBlank { "chat" }
+    }
 }
