@@ -2,6 +2,9 @@ package com.equilux.app.update
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -38,6 +43,7 @@ import com.equilux.app.BuildConfig
 import com.equilux.app.R
 import com.equilux.core.design.components.PillChip
 import com.equilux.core.design.components.PrimaryPillButton
+import com.equilux.core.design.components.pressScale
 import com.equilux.core.design.surface.eqGlassSurface
 import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
@@ -119,10 +125,10 @@ private fun UpdateDialog(
                         onClick = onUpdateNow,
                         modifier = Modifier.fillMaxWidth().testTag("update_now"),
                     )
-                    PillChip(
+                    UpdateSecondaryButton(
                         text = stringResource(R.string.update_remind_later),
                         onClick = onRemindLater,
-                        modifier = Modifier.fillMaxWidth().testTag("update_later"),
+                        modifier = Modifier.testTag("update_later"),
                     )
                 }
             }
@@ -284,5 +290,39 @@ fun UpdateSettingsCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun UpdateSecondaryButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalEqColors.current
+    val shape = RoundedCornerShape(50)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .pressScale(interaction)
+            .clip(shape)
+            .background(colors.surfaceElevated)
+            .border(1.dp, colors.hairline, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = colors.ink,
+        )
     }
 }

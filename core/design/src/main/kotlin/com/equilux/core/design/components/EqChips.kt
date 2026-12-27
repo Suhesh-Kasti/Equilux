@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -60,11 +61,11 @@ fun PillChip(
 ) {
     val colors = LocalEqColors.current
     val background by animateColorAsState(
-        targetValue = if (selected) colors.ink else colors.chip,
+        targetValue = if (selected) colors.accent else colors.surfaceElevated,
         label = "pillChipBackground",
     )
     val foreground by animateColorAsState(
-        targetValue = if (selected) colors.background else colors.ink,
+        targetValue = if (selected) colors.onAccent else colors.ink,
         label = "pillChipForeground",
     )
     val interaction = remember { MutableInteractionSource() }
@@ -75,12 +76,16 @@ fun PillChip(
     }
     Row(
         modifier = modifier
-            .minimumInteractiveComponentSize()
+            .heightIn(min = 42.dp)
             .pressScale(interaction)
             .clip(PillShape)
             .background(background)
-            .then(clickModifier)
-            .padding(horizontal = EqSpacing.s, vertical = 6.dp),
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent.copy(alpha = 0.35f) else colors.hairline,
+                shape = PillShape,
+            ).then(clickModifier)
+            .padding(horizontal = EqSpacing.m, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -96,6 +101,7 @@ fun PillChip(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = foreground,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
@@ -157,6 +163,7 @@ fun PrimaryPillButton(
             text = text,
             style = MaterialTheme.typography.labelLarge,
             color = foreground,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         )
     }
 }
@@ -355,6 +362,7 @@ fun MuscleChip(
             text = label,
             style = MaterialTheme.typography.labelLarge,
             color = foreground,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
         )
     }
 }

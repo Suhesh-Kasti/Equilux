@@ -295,11 +295,11 @@ internal fun ChoiceChipsRow(
     tagPrefix: String,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(EqSpacing.xs)) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(EqSpacing.s)) {
         labels.chunked(2).forEachIndexed { rowIndex, rowLabels ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+                horizontalArrangement = Arrangement.spacedBy(EqSpacing.s),
             ) {
                 rowLabels.forEachIndexed { columnIndex, label ->
                     val index = rowIndex * 2 + columnIndex
