@@ -63,6 +63,16 @@
         </provider>
 
         <receiver
+            android:name=".feature.settings.ChatReplyReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".feature.settings.ScreenOffLockReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.SCREEN_OFF" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".widgets.EquiluxWidgetSmall"
             android:exported="true"
             android:label="@string/widget_name_small">

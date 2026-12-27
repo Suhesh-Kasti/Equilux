@@ -1,4 +1,4 @@
-@file:Suppress("LongMethod", "TooGenericExceptionCaught")
+@file:Suppress("LongMethod", "TooGenericExceptionCaught", "CyclomaticComplexMethod")
 
 package com.equilux.app.feature.settings
 
@@ -57,7 +57,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private data class ChatMessage(
+internal data class ChatMessage(
     val id: String,
     val text: String,
     val ts: Long,
@@ -66,9 +66,11 @@ private data class ChatMessage(
     val editedAt: Long = 0L,
     val scheduledAt: Long = 0L,
     val sticker: Boolean = false,
+    val peer: String = "",
+    val remoteId: String = "",
 )
 
-private object ChatVault {
+internal object ChatVault {
     private const val ALIAS = "equilux_private_chat_key"
     private const val PREFS = "equilux_private_chat"
     private const val KEY_DATA = "vault"
@@ -90,6 +92,8 @@ private object ChatVault {
                     editedAt = o.optLong("editedAt", 0L),
                     scheduledAt = o.optLong("scheduledAt", 0L),
                     sticker = o.optBoolean("sticker", false),
+                    peer = o.optString("peer", ""),
+                    remoteId = o.optString("remoteId", ""),
                 )
             }
             out
@@ -111,7 +115,9 @@ private object ChatVault {
                     .put("deletedForBoth", m.deletedForBoth)
                     .put("editedAt", m.editedAt)
                     .put("scheduledAt", m.scheduledAt)
-                    .put("sticker", m.sticker),
+                    .put("sticker", m.sticker)
+                    .put("peer", m.peer)
+                    .put("remoteId", m.remoteId),
             )
         }
         runCatching {
@@ -158,6 +164,7 @@ private object ChatVault {
 @Composable
 fun PrivateChatDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val colors = LocalEqColors.current
     var messages by remember { mutableStateOf<List<ChatMessage>>(ChatVault.load(context)) }
     var input by rememberSaveable { mutableStateOf("") }
@@ -166,6 +173,20 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
     var editText by rememberSaveable { mutableStateOf("") }
     var scheduleText by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
+    var peer by rememberSaveable { mutableStateOf(ChatLockStore.peerEmail(context)) }
+
+    LaunchedEffect(Unit) {
+        ChatSyncWorker.syncNow(context)
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            if (!ChatLockStore.isUnlocked(context)) {
+                onDismiss()
+                break
+            }
+        }
+    }
 
     fun reload() {
         messages = ChatVault.load(context)
@@ -183,6 +204,24 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
             val updated = loaded.map { m ->
                 if (m.scheduledAt > 0 && m.scheduledAt <= now) {
                     changed = true
+                    if (m.peer.isNotBlank() && m.remoteId.isBlank()) {
+                        scope.launch {
+                            val remoteId = ChatSync.sendMessage(context, m.peer, m.text, m.sticker, 0L)
+                            if (remoteId != null) {
+                                val current = ChatVault.load(context).map {
+                                    if (it.id ==
+                                        m.id
+                                    ) {
+                                        it.copy(remoteId = remoteId)
+                                    } else {
+                                        it
+                                    }
+                                }
+                                ChatVault.save(context, current)
+                                messages = current
+                            }
+                        }
+                    }
                     m.copy(ts = m.scheduledAt, scheduledAt = 0L)
                 } else {
                     m
@@ -205,6 +244,17 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                     title = stringResource(R.string.chat_title),
                     onBack = onDismiss,
                     modifier = Modifier.testTag("chat_top_bar"),
+                )
+                OutlinedTextField(
+                    value = peer,
+                    onValueChange = {
+                        peer = it.trim().lowercase().take(320)
+                        ChatLockStore.setPeerEmail(context, peer)
+                    },
+                    label = { Text("Chat with account email") },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = EqSpacing.page).testTag("chat_peer_email"),
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
                 )
                 Text(
                     text = stringResource(R.string.chat_encryption_note),
@@ -249,6 +299,14 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                                 PillChip(
                                     text = stringResource(R.string.chat_delete_both),
                                     onClick = {
+                                        if (message.remoteId.isNotBlank()) {
+                                            scope.launch {
+                                                ChatSync.deleteRemote(
+                                                    context,
+                                                    message.remoteId,
+                                                )
+                                            }
+                                        }
                                         persist(
                                             messages.map {
                                                 if (it.id == message.id) {
@@ -283,15 +341,27 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                             text = stringResource(R.string.chat_save_edit),
                             selected = true,
                             onClick = {
+                                val editedText = editText.trim()
                                 persist(
                                     messages.map {
                                         if (it.id == editId) {
-                                            it.copy(text = editText.trim(), editedAt = System.currentTimeMillis())
+                                            it.copy(text = editedText, editedAt = System.currentTimeMillis())
                                         } else {
                                             it
                                         }
                                     },
                                 )
+                                val target = messages.firstOrNull { it.id == editId }
+                                if (target != null && target.remoteId.isNotBlank()) {
+                                    scope.launch {
+                                        ChatSync.updateRemoteMessage(
+                                            context,
+                                            target.remoteId,
+                                            editedText,
+                                            target.sticker,
+                                        )
+                                    }
+                                }
                                 editId = ""
                                 editText = ""
                             },
@@ -307,16 +377,35 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                         PillChip(
                             text = sticker,
                             onClick = {
-                                persist(
-                                    messages + ChatMessage(
-                                        id = java.util.UUID
-                                            .randomUUID()
-                                            .toString(),
-                                        text = sticker,
-                                        ts = System.currentTimeMillis(),
-                                        sticker = true,
-                                    ),
+                                val msg = ChatMessage(
+                                    id = java.util.UUID
+                                        .randomUUID()
+                                        .toString(),
+                                    text = sticker,
+                                    ts = System.currentTimeMillis(),
+                                    sticker = true,
+                                    peer = peer,
                                 )
+                                persist(messages + msg)
+                                ChatLockStore.touch(context)
+                                if (peer.isNotBlank()) {
+                                    scope.launch {
+                                        val remoteId = ChatSync.sendMessage(context, peer, sticker, true, 0L)
+                                        if (remoteId != null) {
+                                            val current = ChatVault.load(context).map {
+                                                if (it.id ==
+                                                    msg.id
+                                                ) {
+                                                    it.copy(remoteId = remoteId)
+                                                } else {
+                                                    it
+                                                }
+                                            }
+                                            ChatVault.save(context, current)
+                                            messages = current
+                                        }
+                                    }
+                                }
                                 notice = ""
                             },
                             modifier = Modifier.testTag("chat_sticker_$sticker"),
@@ -359,18 +448,42 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                     onClick = {
                         val minutes = scheduleText.toIntOrNull()?.coerceIn(1, 1440)
                         val now = System.currentTimeMillis()
+                        val textToSend = input.trim()
                         val message = ChatMessage(
                             id = java.util.UUID
                                 .randomUUID()
                                 .toString(),
-                            text = input.trim(),
+                            text = textToSend,
                             ts = if (minutes != null) 0L else now,
                             scheduledAt = if (minutes != null) now + minutes * 60_000L else 0L,
+                            peer = peer,
                         )
                         persist(messages + message)
                         input = ""
                         scheduleText = ""
+                        ChatLockStore.touch(context)
                         notice = if (minutes != null) "Message scheduled in $minutes min." else ""
+                        if (peer.isNotBlank() && minutes == null) {
+                            scope.launch {
+                                val remoteId = ChatSync.sendMessage(context, peer, textToSend, false, 0L)
+                                if (remoteId != null) {
+                                    val current = ChatVault.load(context).map {
+                                        if (it.id ==
+                                            message.id
+                                        ) {
+                                            it.copy(remoteId = remoteId)
+                                        } else {
+                                            it
+                                        }
+                                    }
+                                    ChatVault.save(context, current)
+                                    messages = current
+                                    notice = "Encrypted and sent."
+                                } else {
+                                    notice = "Saved locally; could not reach the server."
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier.fillMaxWidth().padding(EqSpacing.page).testTag("chat_send"),
                 )

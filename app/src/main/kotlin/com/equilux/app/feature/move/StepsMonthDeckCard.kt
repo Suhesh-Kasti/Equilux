@@ -15,7 +15,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.equilux.app.R
+import com.equilux.app.feature.settings.ChatLockStore
 import com.equilux.app.feature.settings.ChatPinStore
+import com.equilux.app.feature.settings.ChatSyncWorker
 import com.equilux.app.feature.settings.PrivateChatDialog
 import com.equilux.core.design.components.CalendarMonth
 import com.equilux.core.design.components.DayInfo
@@ -74,7 +76,11 @@ fun StepsMonthDeckCard(
                 if (pinConfigured) {
                     val next = pinDigits + day.day
                     if (next.size >= pinLength) {
-                        if (ChatPinStore.verify(context, next)) chatOpen = true
+                        if (ChatPinStore.verify(context, next)) {
+                            ChatLockStore.unlock(context)
+                            ChatSyncWorker.syncNow(context)
+                            chatOpen = true
+                        }
                         pinDigits = emptyList()
                     } else {
                         pinDigits = next
