@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -82,7 +83,6 @@ private fun UpdateDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .eqGlassSurface(shape = RoundedCornerShape(30.dp), elevated = true)
-                    .verticalScroll(rememberScrollState())
                     .testTag("update_dialog"),
             ) {
                 UpdateDialogHeader(manifest = manifest)
@@ -205,6 +205,8 @@ private fun UpdateChangelog(changelog: List<String>) {
         modifier = Modifier
             .fillMaxWidth()
             .eqPanelSurface(shape = RoundedCornerShape(22.dp))
+            .heightIn(max = 260.dp)
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

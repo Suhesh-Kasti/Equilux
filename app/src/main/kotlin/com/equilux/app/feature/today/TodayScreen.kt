@@ -1,7 +1,11 @@
+@file:Suppress("LongMethod")
+
 package com.equilux.app.feature.today
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -36,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -45,34 +51,39 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.equilux.app.R
+import com.equilux.app.feature.move.StepsMonthDeckCard
 import com.equilux.app.profile.rememberProfilePhotoBitmap
 import com.equilux.core.design.components.EqBottomSheet
-import com.equilux.core.design.components.EqDialog
 import com.equilux.core.design.components.EqIcon
 import com.equilux.core.design.components.HeroImageCard
 import com.equilux.core.design.components.InsightCard
 import com.equilux.core.design.components.MiniStatTile
 import com.equilux.core.design.components.PillChip
 import com.equilux.core.design.components.StadiumRingGauge
-import com.equilux.core.design.components.VerticalGradientSlider
-import com.equilux.core.design.components.WeekActivityCard
-import com.equilux.core.design.components.WeekBarEntry
 import com.equilux.core.design.icons.EqIcons
-import com.equilux.core.design.scene.Companion
-import com.equilux.core.design.scene.EqCompanionStyle
-import com.equilux.core.design.scene.LumiMood
 import com.equilux.core.design.theme.tabular
+import com.equilux.core.design.tokens.EqColors
 import com.equilux.core.design.tokens.EqSizes
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
 import com.equilux.core.design.tokens.secondaryAccent
+import com.equilux.core.domain.data.StepDay
 import com.equilux.core.domain.data.TodayCards
 import com.equilux.core.domain.data.TodayLayout
-import com.equilux.core.domain.preferences.CompanionStyle
+import com.equilux.core.domain.data.TodayMetrics
+import com.equilux.core.domain.wellness.WellnessSnapshot
 import java.text.NumberFormat
 import java.time.LocalTime
-import kotlin.math.max
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private data class MetricDisplay(
+    val value: String,
+    val label: String,
+    val progress: Float,
+    val color: Color,
+)
 
 @Composable
 fun TodayScreen(
@@ -87,10 +98,10 @@ fun TodayScreen(
     calmLayout: Boolean = false,
     onUpdateLayout: ((TodayLayout) -> Unit)? = null,
     onToggleCalmLayout: ((Boolean) -> Unit)? = null,
-    stepStreak: Int = 0,
-    onUpdateStepGoal: ((Int) -> Unit)? = null,
+    monthSteps: List<StepDay> = emptyList(),
+    wellness: WellnessSnapshot = WellnessSnapshot(),
+    onOpenCalendar: (() -> Unit)? = null,
 ) {
-    val calorieGoal = rememberTodayCalorieGoalState(state)
     var editing by rememberSaveable { mutableStateOf(false) }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val horizontal = Modifier.padding(horizontal = EqSpacing.page)
@@ -108,18 +119,24 @@ fun TodayScreen(
         }
         todayCards(
             state = state,
-            calorieGoal = calorieGoal,
             layout = layout,
             calmLayout = calmLayout,
             horizontal = horizontal,
             onOpenFuel = onOpenFuel,
             onOpenMove = onOpenMove,
             onOpenTrain = onOpenTrain,
-            stepStreak = stepStreak,
-            onUpdateStepGoal = onUpdateStepGoal,
         )
+        if (!calmLayout) {
+            item(key = "month") {
+                StepsMonthDeckCard(
+                    stepGoal = state.stepGoal,
+                    monthSteps = monthSteps,
+                    wellness = wellness,
+                    onOpenCalendar = onOpenCalendar,
+                )
+            }
+        }
     }
-    if (calorieGoal.showDialog) TodayCalorieDialogHost(calorieGoal)
     if (editing && onUpdateLayout != null) {
         EditTodaySheet(
             layout = layout,
@@ -135,46 +152,39 @@ private val CalmCards = setOf(TodayCards.STEPS, TodayCards.STATS, TodayCards.PLA
 
 private fun LazyListScope.todayCards(
     state: TodayUiState,
-    calorieGoal: TodayCalorieGoalState,
     layout: TodayLayout,
     calmLayout: Boolean,
     horizontal: Modifier,
     onOpenFuel: () -> Unit,
     onOpenMove: () -> Unit,
     onOpenTrain: () -> Unit,
-    stepStreak: Int,
-    onUpdateStepGoal: ((Int) -> Unit)?,
 ) {
-    layout
-        .visibleOrder()
-        .filter { cardId -> !calmLayout || cardId in CalmCards }
-        .forEach { cardId ->
-            when (cardId) {
-                TodayCards.STEPS -> item(key = cardId) {
-                    TodayStepsItem(
-                        state = state,
-                        calorieGoal = calorieGoal,
-                        stepStreak = stepStreak,
-                        onUpdateStepGoal = onUpdateStepGoal,
-                        modifier = horizontal.fillMaxWidth().testTag("today_steps_card"),
-                    )
-                }
+    layout.visibleOrder().filter { cardId -> !calmLayout || cardId in CalmCards }.forEach { cardId ->
+        when (cardId) {
+            TodayCards.STEPS -> item(key = cardId) {
+                TodayStepsItem(
+                    state = state,
+                    outerMetric = layout.outerRing,
+                    innerMetric = layout.innerRing,
+                    modifier = horizontal.fillMaxWidth().testTag("today_steps_card"),
+                )
+            }
 
-                TodayCards.STATS -> item(key = cardId) {
-                    TodayStatTiles(state, onOpenFuel, onOpenMove, horizontal.fillMaxWidth())
-                }
+            TodayCards.STATS -> item(key = cardId) {
+                TodayStatTiles(state, layout, onOpenFuel, onOpenMove, onOpenTrain, horizontal.fillMaxWidth())
+            }
 
-                TodayCards.WEEK -> item(key = cardId) { TodayWeekItem(state, horizontal) }
+            TodayCards.WEEK -> item(key = cardId) { TodayWeekInfographic(state, horizontal) }
 
-                TodayCards.PLAN -> item(key = cardId) {
-                    TodayPlanItem(state, onOpenTrain, horizontal.testTag("today_plan_card"))
-                }
+            TodayCards.PLAN -> item(key = cardId) {
+                TodayPlanItem(state, onOpenTrain, horizontal.testTag("today_plan_card"))
+            }
 
-                TodayCards.INSIGHT -> item(key = cardId) {
-                    TodayInsightItem(state, onOpenFuel, horizontal.testTag("today_insight_card"))
-                }
+            TodayCards.INSIGHT -> item(key = cardId) {
+                TodayInsightItem(state, onOpenFuel, horizontal.testTag("today_insight_card"))
             }
         }
+    }
 }
 
 @Composable
@@ -188,10 +198,39 @@ private fun EditTodaySheet(
     val colors = LocalEqColors.current
     EqBottomSheet(visible = true, onDismiss = onDismiss, title = stringResource(R.string.today_edit_title)) {
         Text(
-            text = stringResource(R.string.today_edit_subtitle),
+            text = stringResource(R.string.today_edit_display_subtitle),
             style = MaterialTheme.typography.bodySmall,
             color = colors.secondaryText,
-            modifier = Modifier.padding(bottom = EqSpacing.s),
+        )
+        MetricSelectorRow(
+            label = stringResource(R.string.today_edit_outer_ring),
+            selected = layout.outerRing,
+            onSelect = { onUpdateLayout(layout.copy(outerRing = it)) },
+            tagPrefix = "edit_outer",
+        )
+        MetricSelectorRow(
+            label = stringResource(R.string.today_edit_inner_ring),
+            selected = layout.innerRing,
+            onSelect = { onUpdateLayout(layout.copy(innerRing = it)) },
+            tagPrefix = "edit_inner",
+        )
+        MetricSelectorRow(
+            label = stringResource(R.string.today_edit_stat1),
+            selected = layout.stat1,
+            onSelect = { onUpdateLayout(layout.copy(stat1 = it)) },
+            tagPrefix = "edit_stat1",
+        )
+        MetricSelectorRow(
+            label = stringResource(R.string.today_edit_stat2),
+            selected = layout.stat2,
+            onSelect = { onUpdateLayout(layout.copy(stat2 = it)) },
+            tagPrefix = "edit_stat2",
+        )
+        MetricSelectorRow(
+            label = stringResource(R.string.today_edit_stat3),
+            selected = layout.stat3,
+            onSelect = { onUpdateLayout(layout.copy(stat3 = it)) },
+            tagPrefix = "edit_stat3",
         )
         if (onToggleCalmLayout != null) {
             Row(
@@ -229,6 +268,32 @@ private fun EditTodaySheet(
                 onMoveDown = { onUpdateLayout(layout.move(cardId, 1)) },
                 onToggleHidden = { onUpdateLayout(layout.toggleHidden(cardId)) },
             )
+        }
+    }
+}
+
+@Composable
+private fun MetricSelectorRow(
+    label: String,
+    selected: String,
+    onSelect: (String) -> Unit,
+    tagPrefix: String,
+) {
+    val colors = LocalEqColors.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = colors.ink)
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+        ) {
+            TodayMetrics.all.forEach { metric ->
+                PillChip(
+                    text = stringResource(metricLabelRes(metric)),
+                    selected = selected == metric,
+                    onClick = { onSelect(metric) },
+                    modifier = Modifier.testTag("${tagPrefix}_${metric.lowercase()}"),
+                )
+            }
         }
     }
 }
@@ -290,6 +355,20 @@ private fun todayCardTitle(cardId: String): Int =
         TodayCards.WEEK -> R.string.today_card_week
         TodayCards.PLAN -> R.string.today_card_plan
         else -> R.string.today_card_insight
+    }
+
+private fun metricLabelRes(metric: String): Int =
+    when (metric) {
+        TodayMetrics.STEPS -> R.string.today_metric_steps
+        TodayMetrics.CALORIES -> R.string.today_metric_calories_eaten
+        TodayMetrics.CALORIES_LEFT -> R.string.today_metric_calories_left
+        TodayMetrics.SURPLUS -> R.string.today_metric_surplus
+        TodayMetrics.PROTEIN -> R.string.fuel_protein
+        TodayMetrics.CARBS -> R.string.fuel_carbs
+        TodayMetrics.FAT -> R.string.fuel_fat
+        TodayMetrics.WATER -> R.string.today_metric_water
+        TodayMetrics.SLEEP -> R.string.today_metric_sleep
+        else -> R.string.today_metric_workout
     }
 
 @Composable
@@ -356,98 +435,213 @@ private fun TodayHeader(
 @Composable
 private fun TodayStepsItem(
     state: TodayUiState,
-    calorieGoal: TodayCalorieGoalState,
-    stepStreak: Int,
-    onUpdateStepGoal: ((Int) -> Unit)?,
-    modifier: Modifier,
+    outerMetric: String,
+    innerMetric: String,
+    modifier: Modifier = Modifier,
 ) {
-    var goalEditorOpen by rememberSaveable { mutableStateOf(false) }
+    val colors = LocalEqColors.current
+    val outer = todayMetricDisplay(outerMetric, state)
+    val inner = todayMetricDisplay(innerMetric, state)
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        StepsHero(
-            state = state,
-            calorieGoal = calorieGoal,
-            ringLabel = todayCaloriePillText(calorieGoal),
-            onManageRing = { calorieGoal.showDialog = true },
-        )
-        Row(
-            modifier = Modifier.padding(top = EqSpacing.xs),
-            horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PillChip(
-                text = stringResource(R.string.today_step_goal_badge, state.stepGoal),
-                onClick = onUpdateStepGoal?.let { { goalEditorOpen = true } },
-                modifier = Modifier.testTag("today_step_goal_badge"),
-            )
-            if (stepStreak > 0) {
-                PillChip(
-                    text = stringResource(R.string.today_streak_badge, stepStreak),
-                    selected = true,
-                    modifier = Modifier.testTag("today_streak_badge"),
-                )
-            }
-        }
-    }
-    if (goalEditorOpen && onUpdateStepGoal != null) {
-        StepGoalEditorDialog(
-            currentGoal = state.stepGoal,
-            onDismiss = { goalEditorOpen = false },
-            onSave = { goal ->
-                onUpdateStepGoal(goal)
-                goalEditorOpen = false
+        StadiumRingGauge(
+            progress = outer.progress.coerceIn(0f, 1f),
+            secondaryProgress = inner.progress.coerceIn(0f, 1f),
+            modifier = Modifier.fillMaxWidth(),
+            color = outer.color,
+            innerColor = inner.color,
+            trackColor = colors.chip,
+            innerTrackColor = colors.chip.copy(alpha = 0.85f),
+            content = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = outer.value,
+                        style = MaterialTheme.typography.displaySmall
+                            .tabular()
+                            .copy(fontWeight = FontWeight.Bold),
+                        color = colors.ink,
+                    )
+                    Text(
+                        text = outer.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.secondaryText,
+                    )
+                    Spacer(modifier = Modifier.height(EqSpacing.xs))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.accentContainer)
+                            .padding(horizontal = EqSpacing.s, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "${inner.value} ${inner.label}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onAccentContainer,
+                        )
+                    }
+                }
             },
         )
+        Spacer(modifier = Modifier.height(EqSpacing.xxs))
+        Text(
+            text = stringResource(
+                R.string.today_steps_summary,
+                state.distanceText,
+                state.stepKcalText,
+                (state.stepProgress * 100).roundToInt().coerceAtLeast(0),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.secondaryText,
+        )
+        Spacer(modifier = Modifier.height(EqSpacing.s))
+        TodayMacroStrip(state = state, modifier = Modifier.padding(horizontal = EqSpacing.xs))
     }
 }
 
 @Composable
-private fun StepGoalEditorDialog(
-    currentGoal: Int,
-    onDismiss: () -> Unit,
-    onSave: (Int) -> Unit,
-) {
-    var goal by rememberSaveable { mutableStateOf(currentGoal) }
+private fun todayMetricDisplay(
+    metric: String,
+    state: TodayUiState,
+): MetricDisplay {
     val colors = LocalEqColors.current
-    EqDialog(
-        visible = true,
-        onDismiss = onDismiss,
-        title = stringResource(R.string.today_goal_editor_title),
-        confirmLabel = stringResource(R.string.today_goal_save),
-        onConfirm = { onSave(goal) },
-        dismissLabel = stringResource(R.string.common_cancel),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(EqSpacing.xs),
-        ) {
-            Text(
-                text = stringResource(R.string.today_goal_editor_subtitle),
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.secondaryText,
+    return when (metric) {
+        TodayMetrics.STEPS -> {
+            MetricDisplay(
+                NumberFormat.getIntegerInstance().format(state.steps),
+                stringResource(R.string.today_metric_steps),
+                state.stepProgress,
+                colors.accent,
             )
-            VerticalGradientSlider(
-                value = goal.toFloat(),
-                onValueChange = { raw -> goal = ((raw / 100f).roundToInt() * 100).coerceIn(2000, 30000) },
-                valueRange = 2000f..30000f,
-                valueLabel = stringResource(R.string.onboarding_steps_value_fmt, goal),
-                height = 150.dp,
+        }
+
+        TodayMetrics.CALORIES -> {
+            MetricDisplay(
+                NumberFormat.getIntegerInstance().format(state.caloriesEaten),
+                stringResource(R.string.today_metric_calories_eaten),
+                if (state.calorieGoal > 0) state.caloriesEaten.toFloat() / state.calorieGoal else 0f,
+                secondaryAccent(colors),
+            )
+        }
+
+        TodayMetrics.CALORIES_LEFT -> {
+            MetricDisplay(
+                NumberFormat.getIntegerInstance().format((state.calorieGoal - state.caloriesEaten).coerceAtLeast(0)),
+                stringResource(R.string.today_metric_calories_left),
+                if (state.calorieGoal > 0) state.caloriesEaten.toFloat() / state.calorieGoal else 0f,
+                colors.accent,
+            )
+        }
+
+        TodayMetrics.SURPLUS -> {
+            val balance = state.dailyBalanceKcal
+            MetricDisplay(
+                "${NumberFormat.getIntegerInstance().format(abs(balance))} kcal",
+                stringResource(
+                    when {
+                        balance > 20 -> R.string.today_metric_surplus
+                        balance < -20 -> R.string.today_metric_deficit
+                        else -> R.string.today_metric_balanced
+                    },
+                ),
+                0.5f,
+                if (balance < -20) colors.data.positive.deep else colors.data.warning.deep,
+            )
+        }
+
+        TodayMetrics.PROTEIN -> {
+            MetricDisplay(
+                "${state.proteinCurrent.roundToInt()} g",
+                stringResource(R.string.fuel_protein),
+                if (state.proteinGoal > 0) state.proteinCurrent / state.proteinGoal else 0f,
+                colors.data.protein.deep,
+            )
+        }
+
+        TodayMetrics.CARBS -> {
+            MetricDisplay(
+                "${state.carbsCurrent.roundToInt()} g",
+                stringResource(R.string.fuel_carbs),
+                if (state.carbsGoal > 0) state.carbsCurrent / state.carbsGoal else 0f,
+                colors.data.carbs.deep,
+            )
+        }
+
+        TodayMetrics.FAT -> {
+            MetricDisplay(
+                "${state.fatCurrent.roundToInt()} g",
+                stringResource(R.string.fuel_fat),
+                if (state.fatGoal > 0) state.fatCurrent / state.fatGoal else 0f,
+                colors.data.fat.deep,
+            )
+        }
+
+        TodayMetrics.WATER -> {
+            MetricDisplay(
+                String.format(Locale.US, "%.1f L", state.waterLitres),
+                stringResource(R.string.today_metric_water),
+                if (state.waterGoalLitres > 0) state.waterLitres / state.waterGoalLitres else 0f,
+                colors.data.water.deep,
+            )
+        }
+
+        TodayMetrics.SLEEP -> {
+            MetricDisplay(
+                state.sleepText,
+                stringResource(R.string.today_metric_sleep),
+                0.75f,
+                colors.data.sleep.deep,
+            )
+        }
+
+        else -> {
+            MetricDisplay(
+                if (state.workoutLoggedToday) {
+                    "${state.workoutMinutesToday} min"
+                } else {
+                    stringResource(
+                        R.string.today_metric_workout_none,
+                    )
+                },
+                stringResource(R.string.today_metric_workout),
+                if (state.workoutLoggedToday) 1f else 0f,
+                colors.data.positive.deep,
             )
         }
     }
 }
 
 @Composable
-private fun TodayWeekItem(
+private fun TodayStatTiles(
     state: TodayUiState,
-    modifier: Modifier,
+    layout: TodayLayout,
+    onOpenFuel: () -> Unit,
+    onOpenMove: () -> Unit,
+    onOpenTrain: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    WeekActivityCard(
-        title = stringResource(R.string.move_week_title),
-        subtitle = stringResource(R.string.today_week_goal_progress, state.weekDaysMet, 7),
-        entries = state.weekEntries,
-        color = LocalEqColors.current.accent,
-        modifier = modifier,
-    )
+    val metrics = listOf(layout.stat1, layout.stat2, layout.stat3)
+    Row(
+        modifier = modifier.height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+    ) {
+        metrics.forEachIndexed { index, metric ->
+            val display = todayMetricDisplay(metric, state)
+            val action = when (metric) {
+                TodayMetrics.SURPLUS, TodayMetrics.WORKOUT -> onOpenTrain
+                TodayMetrics.STEPS, TodayMetrics.SLEEP -> onOpenMove
+                else -> onOpenFuel
+            }
+            MiniStatTile(
+                value = display.value,
+                label = display.label,
+                valueColor = display.color,
+                onClick = action,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .testTag("today_stat_${index + 1}_${metric.lowercase()}"),
+            )
+        }
+    }
 }
 
 @Composable
@@ -510,133 +704,5 @@ private fun TodayAvatar(onClick: () -> Unit) {
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun StepsHero(
-    state: TodayUiState,
-    calorieGoal: TodayCalorieGoalState,
-    ringLabel: String,
-    onManageRing: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalEqColors.current
-    val stepsText = remember(state.steps) { NumberFormat.getIntegerInstance().format(state.steps) }
-    val remaining = remember(state.steps, state.stepGoal) {
-        NumberFormat.getIntegerInstance().format(max(0, state.stepGoal - state.steps))
-    }
-    val percent = (state.stepProgress * 100).roundToInt().coerceAtLeast(0)
-    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        StepsGaugeContent(
-            stepsText = stepsText,
-            remaining = remaining,
-            progress = state.stepProgress,
-            innerProgress = calorieGoal.progress(),
-            innerColor = if (calorieGoal.isOver) colors.data.warning.deep else secondaryAccent(colors),
-            colors = colors,
-        )
-        Spacer(modifier = Modifier.height(EqSpacing.xxs))
-        Text(
-            text = stringResource(R.string.today_steps_summary, state.distanceText, state.stepKcalText, percent),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryText,
-        )
-        Spacer(modifier = Modifier.height(EqSpacing.xs))
-        CalorieStatusPill(
-            text = ringLabel,
-            isOver = calorieGoal.isOver,
-            onClick = onManageRing,
-            modifier = Modifier.testTag("today_ring_manage"),
-        )
-        Spacer(modifier = Modifier.height(EqSpacing.s))
-        TodayMacroStrip(state = state, modifier = Modifier.padding(horizontal = EqSpacing.xs))
-    }
-}
-
-@Composable
-private fun StepsGaugeContent(
-    stepsText: String,
-    remaining: String,
-    progress: Float,
-    innerProgress: Float,
-    innerColor: androidx.compose.ui.graphics.Color,
-    colors: com.equilux.core.design.tokens.EqColors,
-) {
-    StadiumRingGauge(
-        progress = progress,
-        secondaryProgress = innerProgress,
-        modifier = Modifier.fillMaxWidth(),
-        color = colors.accent,
-        innerColor = innerColor,
-        trackColor = colors.chip,
-        innerTrackColor = colors.chip.copy(alpha = 0.85f),
-        content = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    text = stepsText,
-                    style = MaterialTheme.typography.displaySmall
-                        .tabular()
-                        .copy(fontWeight = FontWeight.Bold),
-                    color = colors.ink,
-                )
-                Text(
-                    text = stringResource(R.string.today_steps_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.secondaryText,
-                )
-                Spacer(modifier = Modifier.height(EqSpacing.xs))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.accentContainer)
-                        .padding(horizontal = EqSpacing.s, vertical = 5.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.today_steps_to_go, remaining),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onAccentContainer,
-                    )
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun TodayStatTiles(
-    state: TodayUiState,
-    onOpenFuel: () -> Unit,
-    onOpenMove: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalEqColors.current
-    val calories = remember(state.caloriesEaten) { NumberFormat.getIntegerInstance().format(state.caloriesEaten) }
-    Row(
-        modifier = modifier.height(IntrinsicSize.Max),
-        horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
-    ) {
-        MiniStatTile(
-            value = calories,
-            label = stringResource(R.string.today_fuel_unit),
-            onClick = onOpenFuel,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("today_fuel_card"),
-        )
-        MiniStatTile(
-            value = String.format(java.util.Locale.US, "%.1f L", state.waterLitres),
-            label = stringResource(R.string.today_water_unit),
-            valueColor = colors.data.water.deep,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("today_water_card"),
-        )
-        MiniStatTile(
-            value = state.sleepText,
-            label = stringResource(R.string.today_sleep_score),
-            valueColor = colors.data.sleep.deep,
-            valueStyle = MaterialTheme.typography.titleMedium
-                .tabular()
-                .copy(fontWeight = FontWeight.Bold),
-            onClick = onOpenMove,
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("today_sleep_card"),
-        )
     }
 }

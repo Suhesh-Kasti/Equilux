@@ -1,3 +1,5 @@
+@file:Suppress("UnusedParameter")
+
 package com.equilux.app
 
 import android.app.Activity
@@ -62,6 +64,7 @@ import com.equilux.app.feature.quicklog.QuickLogSheetContent
 import com.equilux.app.feature.settings.ProfileEditScreen
 import com.equilux.app.feature.settings.SettingsScreen
 import com.equilux.app.feature.settings.WallpaperViewModel
+import com.equilux.app.feature.today.TodayDayMetrics
 import com.equilux.app.feature.today.TodayScreen
 import com.equilux.app.feature.today.TodayUiState
 import com.equilux.app.feature.train.TrainScreen
@@ -95,6 +98,8 @@ import com.equilux.core.domain.sleep.sleepScore
 import com.equilux.core.domain.wellness.InsightEngine
 import com.equilux.core.domain.wellness.InsightInput
 import com.equilux.core.domain.wellness.WellnessSnapshot
+import com.equilux.core.domain.wellness.ageFromBirthDate
+import com.equilux.core.domain.wellness.calculateBalance
 import com.equilux.core.domain.wellness.sleepMinutes
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -522,10 +527,10 @@ private fun NavGraphBuilder.equiluxDestinations(
             todayLayout = todayLayout,
             onUpdateTodayLayout = onUpdateTodayLayout,
             todaySteps = todaySteps,
-            stepStreak = stepStreak,
             weekSteps = weekSteps,
-            onUpdateStepGoal = onUpdateStepGoal,
+            monthSteps = monthSteps,
             wellness = wellness,
+            onOpenCalendar = { navController.navigate(HistoryCalendarRoute) },
         )
     }
     composable<MoveRoute> {
@@ -533,10 +538,8 @@ private fun NavGraphBuilder.equiluxDestinations(
             stepGoal = profile?.stepGoal ?: 8000,
             todaySteps = todaySteps ?: 0,
             weekSteps = weekSteps,
-            monthSteps = monthSteps,
             wellness = wellness,
             onUpdateWellness = onUpdateWellness,
-            onOpenCalendar = { navController.navigate(HistoryCalendarRoute) },
         )
     }
     composable<HistoryCalendarRoute> {
@@ -593,10 +596,10 @@ private fun TodayRouteContent(
     todayLayout: TodayLayout,
     onUpdateTodayLayout: ((TodayLayout) -> Unit)?,
     todaySteps: Int?,
-    stepStreak: Int,
     weekSteps: List<StepDay>,
-    onUpdateStepGoal: ((Int) -> Unit)?,
+    monthSteps: List<StepDay>,
     wellness: WellnessSnapshot,
+    onOpenCalendar: () -> Unit,
 ) {
     val today = LocalDate.now()
     val todayKey = today.toString()
@@ -625,6 +628,37 @@ private fun TodayRouteContent(
             .orEmpty()
     } else {
         wellness.lastInsight
+    }
+    val workoutMinutesToday = wellness.workouts.filter { it.localDate == todayKey }.sumOf { it.durationMinutes }
+    val balanceReport = profile?.let {
+        calculateBalance(
+            profile = it,
+            ageYears = ageFromBirthDate(it.birthDate, today),
+            intakeKcal = meals.sumOf { meal -> meal.kcal }.toDouble(),
+            todaySteps = steps,
+            workoutMinutes = workoutMinutesToday,
+            sessionsLast7Days = wellness.workouts.count { workout ->
+                workout.localDate >= today.minusDays(6).toString()
+            },
+            proteinG = meals.sumOf { meal -> meal.proteinG },
+        )
+    }
+    val weekDayFormatter = java.time.format.DateTimeFormatter
+        .ofPattern("EEE", java.util.Locale.US)
+    val weekMetrics = (6 downTo 0).map { offset ->
+        val date = today.minusDays(offset.toLong())
+        val key = date.toString()
+        TodayDayMetrics(
+            localDate = key,
+            label = date.format(weekDayFormatter),
+            steps = weekSteps.firstOrNull { it.localDate == key }?.steps ?: 0,
+            stepGoal = goal,
+            caloriesKcal = wellness.mealsFor(key).sumOf { it.kcal },
+            sleepMinutes = wellness.sleep.lastOrNull { it.localDate == key }?.let {
+                sleepMinutes(it.bedtimeMinutes, it.wakeMinutes)
+            } ?: 0,
+            workoutMinutes = wellness.workouts.filter { it.localDate == key }.sumOf { it.durationMinutes },
+        )
     }
     val state = TodayUiState(
         steps = steps,
@@ -663,6 +697,10 @@ private fun TodayRouteContent(
         insightAction = stringResource(R.string.today_insight_empty_action),
         weekEntries = todayWeekEntries(weekSteps, goal, today),
         weekDaysMet = todayWeekEntries(weekSteps, goal, today).count { it.metGoal },
+        dailyBalanceKcal = balanceReport?.balanceKcal?.roundToInt() ?: 0,
+        workoutMinutesToday = workoutMinutesToday,
+        workoutLoggedToday = workoutMinutesToday > 0,
+        weekMetrics = weekMetrics,
     )
     TodayScreen(
         state = state,
@@ -675,8 +713,9 @@ private fun TodayRouteContent(
         calmLayout = settings.calmMode,
         onUpdateLayout = onUpdateTodayLayout,
         onToggleCalmLayout = { calm -> onUpdateSettings { it.copy(calmMode = calm) } },
-        stepStreak = stepStreak,
-        onUpdateStepGoal = onUpdateStepGoal,
+        monthSteps = monthSteps,
+        wellness = wellness,
+        onOpenCalendar = onOpenCalendar,
     )
 }
 

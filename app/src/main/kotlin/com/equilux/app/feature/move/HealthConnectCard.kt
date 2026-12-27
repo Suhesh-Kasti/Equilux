@@ -165,6 +165,13 @@ private fun HealthConnectRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (error != null) colors.data.warning.deep else colors.secondaryText,
             )
+            if (available) {
+                Text(
+                    text = stringResource(R.string.health_wearables_note),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.secondaryText,
+                )
+            }
         }
         if (available) {
             PillChip(

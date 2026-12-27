@@ -63,14 +63,9 @@
     <string name="settings_name_save">Save</string>
 
     <string name="today_settings">Settings</string>
-    <string name="today_steps_label">steps</string>
-    <string name="today_steps_to_go">%1$s to go</string>
     <string name="today_steps_summary">%1$s · %2$s · %3$d%%</string>
-    <string name="today_week_goal_progress">%1$d of %2$d on goal</string>
     <string name="today_today_label">Today</string>
     <string name="today_goal_percent">%1$d%% of goal</string>
-    <string name="today_fuel_unit">kcal eaten</string>
-    <string name="today_water_unit">of 2.5 L</string>
     <string name="today_plan_title">Push day</string>
     <string name="today_plan_subtitle">Today plan, 45 min</string>
     <string name="today_plan_metric">Push</string>
@@ -262,16 +257,6 @@
     <string name="train_plan_push">Push day</string>
     <string name="train_plan_pull">Pull day</string>
     <string name="train_plan_leg_power">Leg power</string>
-    <plurals name="train_plan_meta">
-        <item quantity="one">%1$d exercise, 45 min</item>
-        <item quantity="other">%1$d exercises, 45 min</item>
-    </plurals>
-    <string name="train_exercises_title">Exercises</string>
-    <plurals name="train_exercises_count">
-        <item quantity="one">%1$d exercise</item>
-        <item quantity="other">%1$d exercises</item>
-    </plurals>
-    <string name="train_sets_reps">%1$d × %2$d</string>
     <string name="exercise_lat_pulldown">Lat pulldown</string>
     <string name="exercise_seated_row">Seated cable row</string>
     <string name="exercise_barbell_row">Barbell row</string>
@@ -422,7 +407,6 @@
     <string name="settings_targets_subtitle">Edit goals, pace and targets</string>
     <string name="today_edit">Edit Today</string>
     <string name="today_edit_title">Edit Today</string>
-    <string name="today_edit_subtitle">Reorder cards, hide what you do not need, or switch to a calmer layout.</string>
     <string name="today_edit_calm">Calm layout</string>
     <string name="today_edit_calm_subtitle">Fewer decorative cards and softer motion.</string>
     <string name="today_card_steps">Steps and calories</string>
@@ -452,12 +436,6 @@
     <string name="move_health_allow">Allow</string>
     <string name="move_steps_goal_legend_fmt">Daily goal %1$s steps</string>
     <string name="move_steps_today_subtitle_fmt">steps - %1$d%% of %2$s goal</string>
-    <string name="today_step_goal_badge" tools:ignore="PluralsCandidate">Goal %1$d steps</string>
-    <string name="today_streak_badge" tools:ignore="PluralsCandidate">%1$d day streak</string>
-    <string name="today_goal_editor_title">Daily step goal</string>
-    <string name="today_goal_editor_subtitle">Slide to choose a daily target that feels doable.</string>
-    <string name="today_goal_save">Save goal</string>
-    <string name="onboarding_steps_value_fmt" tools:ignore="PluralsCandidate">%1$d steps</string>
     <string name="move_hourly_title">Today by hour</string>
     <string name="move_day_detail_title">Day summary</string>
     <string name="move_day_detail_steps" tools:ignore="PluralsCandidate">Day %1$d - %2$d steps</string>
@@ -585,7 +563,6 @@
     <string name="balance_energy_title">Energy balance</string>
     <string name="balance_body_title">Body change estimate</string>
     <string name="balance_recap_title">Weekly recap</string>
-    <string name="balance_streak_title">Streaks and stickers</string>
     <string name="balance_insights_title">Insights</string>
     <string name="balance_need_profile">Complete your profile to see estimates.</string>
     <string name="balance_balance_value" tools:ignore="PluralsCandidate">%1$d kcal net today</string>
@@ -595,11 +572,6 @@
     <string name="balance_weight_trend">Current weight %1$.1f kg - projected weekly scale change %2$.2f kg</string>
     <string name="balance_method_note">Estimates only, based on your profile, intake and activity. Not medical advice.</string>
     <string name="balance_recap_stats" tools:ignore="PluralsCandidate">%1$d steps across %2$d days - %3$d workouts - %4$d kcal average - %5$s h sleep - %6$s L water</string>
-    <string name="balance_streak_line" tools:ignore="PluralsCandidate">Step streak: %1$d days - Best: %2$d days - Logging streak: %3$d days</string>
-    <string name="balance_companion_proud">Your companion feels proud of this week.</string>
-    <string name="balance_companion_happy">Your companion is happy to see you moving.</string>
-    <string name="balance_companion_calm">Your companion is keeping you company.</string>
-    <string name="balance_sticker_earned">Sticker earned: %1$s</string>
     <string name="common_open">Open</string>
     <string name="sleep_timer_title">Going to sleep</string>
     <string name="sleep_timer_idle">Start a timer when you go to bed, then tap I am awake in the morning.</string>
@@ -777,4 +749,29 @@
     <string name="train_today_exercises_total" tools:ignore="PluralsCandidate">%1$d sets · ~%2$d kcal</string>
     <string name="train_today_exercises_empty">No exercises planned for today. Add exercises in Settings > Exercise plan.</string>
     <string name="train_today_exercises_edit_hint">Edit exercises, sets and reps in Settings > Exercise plan.</string>
+    <string name="today_edit_display_subtitle">Choose what the rings and quick stats show, then reorder or hide cards.</string>
+    <string name="today_edit_outer_ring">Outer ring</string>
+    <string name="today_edit_inner_ring">Inner ring</string>
+    <string name="today_edit_stat1">Quick stat 1</string>
+    <string name="today_edit_stat2">Quick stat 2</string>
+    <string name="today_edit_stat3">Quick stat 3</string>
+    <string name="today_metric_steps">steps</string>
+    <string name="today_metric_calories_eaten">kcal eaten</string>
+    <string name="today_metric_calories_left">kcal left</string>
+    <string name="today_metric_surplus">surplus</string>
+    <string name="today_metric_deficit">deficit</string>
+    <string name="today_metric_balanced">balanced</string>
+    <string name="today_metric_water">water</string>
+    <string name="today_metric_sleep">sleep</string>
+    <string name="today_metric_workout">workout</string>
+    <string name="today_metric_workout_none">Not yet</string>
+    <string name="today_week_infographic_title">This week</string>
+    <string name="today_week_steps">Steps</string>
+    <string name="today_week_calories">Calories</string>
+    <string name="today_week_sleep">Sleep</string>
+    <string name="today_week_workout">Workout</string>
+    <string name="today_week_selected_detail" tools:ignore="PluralsCandidate">%1$s · %2$d steps · %3$d kcal · %4$dh %5$dm sleep · %6$d min workout</string>
+    <string name="train_workout_default">Workout</string>
+    <string name="train_plan_settings_hint">Manage your daily exercises, sets and reps in Settings > Exercise plan.</string>
+    <string name="health_wearables_note">Wearables: data from Wear OS, OHealth, Fitbit, Samsung Health and Garmin syncs through Health Connect.</string>
 </resources>

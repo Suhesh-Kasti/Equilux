@@ -57,6 +57,7 @@ Exit: gate green, restore after reinstall demonstrated on the phone, rules test 
 Exit: UI tests for validation and layout editing, sync of profile and prefs verified. (Status: feature-complete; Compose UI tests for onboarding validation and Today layout editing still pending; profile/prefs sync was verified in P2 integration tests.)
 
 ## P4 Move: steps and calendar (F2)
+- [x] Today customization: selectable outer/inner ring and 3 quick stats, weekly selectable infographic, month history on Today, Move Steps shows to-goal/%/hourly/today/merged week. (v1.0.11)
 - [x] Health Connect manifest pieces, rationale activity, availability, permission flow. (READ_STEPS + ACTIVITY_RECOGNITION, queries healthdata package, HealthRationaleActivity + ViewPermissionUsageActivity alias, Move HealthConnectCard with rationale dialog + PermissionController contract + sync trigger.)
 - [x] HealthConnectGateway (daily and hourly aggregates, changes token, 30-day backfill, optional history). (core:data HealthConnectGatewayImpl: per-day/hour AggregateRequest, ChangesTokenRequest/getChanges with expiry/deletion fallback; readDaily limited to 30 days.)
 - [x] Sensor fallback with reboot-safe baseline. (StepSensorFallback TYPE_STEP_COUNTER + StepSensorCalculator boot_id/baseline/lastValue persistence; StepSensorBaselineTest 5 tests.)

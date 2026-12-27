@@ -53,19 +53,15 @@ fun MoveStepsContent(
     stepGoal: Int = 8000,
     todaySteps: Int = 0,
     weekSteps: List<StepDay> = emptyList(),
-    monthSteps: List<StepDay> = emptyList(),
-    wellness: WellnessSnapshot = WellnessSnapshot(),
-    onOpenCalendar: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(EqSpacing.m),
     ) {
         StepsSummaryRow(todaySteps, stepGoal)
-        StepsChartCard(stepGoal, weekSteps)
-        StepsTodayPanel(stepGoal, todaySteps, Modifier.testTag("move_steps_card"))
         HourlyStepsCard(todaySteps)
-        StepsMonthDeckCard(stepGoal, monthSteps, wellness, onOpenCalendar)
+        StepsTodayPanel(stepGoal, todaySteps, Modifier.testTag("move_steps_card"))
+        StepsChartCard(stepGoal, weekSteps)
     }
 }
 

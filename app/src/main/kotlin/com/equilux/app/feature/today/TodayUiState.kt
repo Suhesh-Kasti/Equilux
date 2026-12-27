@@ -29,7 +29,21 @@ data class TodayUiState(
     val insightAction: String = "",
     val weekEntries: List<WeekBarEntry> = emptyList(),
     val weekDaysMet: Int = 0,
+    val dailyBalanceKcal: Int = 0,
+    val workoutMinutesToday: Int = 0,
+    val workoutLoggedToday: Boolean = false,
+    val weekMetrics: List<TodayDayMetrics> = emptyList(),
 ) {
     val stepProgress: Float
         get() = if (stepGoal > 0) steps.toFloat() / stepGoal else 0f
 }
+
+data class TodayDayMetrics(
+    val localDate: String,
+    val label: String,
+    val steps: Int,
+    val stepGoal: Int,
+    val caloriesKcal: Int,
+    val sleepMinutes: Int,
+    val workoutMinutes: Int,
+)

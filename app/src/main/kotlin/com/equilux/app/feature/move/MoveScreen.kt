@@ -30,9 +30,7 @@ fun MoveScreen(
     stepGoal: Int = 8000,
     todaySteps: Int = 0,
     weekSteps: List<StepDay> = emptyList(),
-    monthSteps: List<StepDay> = emptyList(),
     wellness: WellnessSnapshot = WellnessSnapshot(),
-    onOpenCalendar: (() -> Unit)? = null,
     onUpdateWellness: (((WellnessSnapshot) -> WellnessSnapshot) -> Unit)? = null,
 ) {
     var segment by rememberSaveable { mutableIntStateOf(0) }
@@ -64,9 +62,6 @@ fun MoveScreen(
                     stepGoal = stepGoal,
                     todaySteps = todaySteps,
                     weekSteps = weekSteps,
-                    monthSteps = monthSteps,
-                    wellness = wellness,
-                    onOpenCalendar = onOpenCalendar,
                 )
             }
         } else {

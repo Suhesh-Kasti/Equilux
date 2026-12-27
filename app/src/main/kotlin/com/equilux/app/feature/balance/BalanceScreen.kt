@@ -50,7 +50,6 @@ fun BalanceScreen(
         item { BalanceEnergyCard(state, horizontal) }
         item { BalanceBodyCard(state, horizontal) }
         item { BalanceRecapCard(state, horizontal) }
-        item { BalanceStreakCard(state, horizontal) }
         item { BalanceInsightsCard(state, horizontal) }
     }
 }
@@ -217,50 +216,6 @@ private fun BalanceRecapCard(
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.secondaryText,
-            )
-        }
-    }
-}
-
-@Composable
-private fun BalanceStreakCard(
-    state: BalanceUiState,
-    modifier: Modifier = Modifier,
-) {
-    val colors = LocalEqColors.current
-    Column(
-        modifier = modifier.fillMaxWidth().eqPanelSurface(shape = RoundedCornerShape(26.dp)).padding(EqSpacing.m),
-        verticalArrangement = Arrangement.spacedBy(EqSpacing.xs),
-    ) {
-        Text(
-            text = stringResource(R.string.balance_streak_title),
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.ink,
-        )
-        Text(
-            text = stringResource(
-                R.string.balance_streak_line,
-                state.streak.currentStepsStreak,
-                state.streak.bestStepsStreak,
-                state.streak.loggingStreak,
-            ),
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.ink,
-        )
-        Text(
-            text = when (state.reaction) {
-                "proud" -> stringResource(R.string.balance_companion_proud)
-                "happy" -> stringResource(R.string.balance_companion_happy)
-                else -> stringResource(R.string.balance_companion_calm)
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryText,
-        )
-        state.sticker?.let { sticker ->
-            Text(
-                text = stringResource(R.string.balance_sticker_earned, sticker.replace('_', ' ')),
-                style = MaterialTheme.typography.labelLarge,
-                color = colors.accent,
             )
         }
     }
