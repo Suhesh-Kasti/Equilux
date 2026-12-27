@@ -783,4 +783,16 @@
     <string name="train_exercise_detail_targets">Targets: %1$s</string>
     <string name="train_exercise_detail_howto">How to do it</string>
     <string name="train_exercise_watch_video">Watch demo video</string>
+    <string name="exercise_plan_add_custom">+ Custom exercise</string>
+    <string name="exercise_plan_custom_title">Add custom exercise</string>
+    <string name="exercise_plan_custom_subtitle">Add any movement you do. You can get AI form details from Train when you tap it.</string>
+    <string name="exercise_plan_custom_name">Exercise name</string>
+    <string name="exercise_plan_custom_muscle">Main muscle group</string>
+    <string name="exercise_plan_custom_equipment">Equipment (Gym, Home, Bodyweight, Other)</string>
+    <string name="exercise_plan_sets_short">Sets</string>
+    <string name="exercise_plan_reps_short">Reps</string>
+    <string name="exercise_plan_kcal_short">kcal/set</string>
+    <string name="exercise_plan_custom_save">Add to plan</string>
+    <string name="train_exercise_ai_details">AI details</string>
+    <string name="train_exercise_ai_thinking">Asking AI…</string>
 </resources>

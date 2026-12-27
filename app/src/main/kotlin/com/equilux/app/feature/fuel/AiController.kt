@@ -361,6 +361,54 @@ object AiController {
         return Result.failure(lastError ?: IllegalStateException("AI coach is unavailable right now."))
     }
 
+    suspend fun explainExercise(
+        context: Context,
+        settings: AiSettings,
+        exerciseName: String,
+        muscleGroup: String,
+        equipment: String,
+        overrideKey: String? = null,
+    ): Result<String> {
+        val keys = AiKeyStore.availableKeys(context, settings.baseUrl, overrideKey)
+        if (keys.isEmpty()) return Result.failure(IllegalStateException("Add an AI API key in Settings first."))
+        val models = candidateModels(settings)
+        val prompt =
+            """
+            Explain the exercise "$exerciseName" (primary area: $muscleGroup, equipment: $equipment).
+            Reply in at most 110 words, plain text with short lines:
+            Target muscles: ...
+            Setup: ...
+            Execution: 2-3 steps
+            Common mistakes: 1-2 points
+            Safety: one sentence. No emoji, no medical claims.
+            """.trimIndent()
+        var lastError: Throwable? = null
+        for (key in keys) {
+            for (model in models) {
+                val result = entry(context).llmHttpClient().chat(
+                    protocol = settings.protocol,
+                    baseUrl = settings.baseUrl,
+                    apiKey = key,
+                    model = model,
+                    systemPrompt = "You are a certified strength coach explaining exercise technique safely " +
+                        "and concisely.",
+                    userPrompt = prompt,
+                    maxTokens = 550,
+                )
+                if (result.isSuccess) return result
+                val error = result.exceptionOrNull()
+                lastError = error
+                val message = error?.message.orEmpty()
+                if (isConfigError(message)) return Result.failure(error ?: IllegalStateException(message))
+                if (isKeyError(message)) {
+                    handleKeyFailure(context, key, message)
+                    break
+                }
+            }
+        }
+        return Result.failure(lastError ?: IllegalStateException("AI exercise details unavailable right now."))
+    }
+
     private fun candidateModels(settings: AiSettings): List<String> {
         val configured = LlmValidator.normalizeModelId(settings.model).ifBlank { "gemini-4-hydrogen" }
         val host = runCatching { URI(settings.baseUrl.trim()).host?.lowercase() }.getOrNull().orEmpty()
