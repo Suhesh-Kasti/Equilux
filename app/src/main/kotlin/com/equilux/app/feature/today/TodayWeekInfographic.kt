@@ -138,11 +138,6 @@ fun TodayWeekInfographic(
         ) {
             val n = days.size
             if (n == 0) return@Canvas
-            drawRect(
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFF151329), Color(0xFF1D1738), Color(0xFF12111F)),
-                ),
-            )
             val topPad = 20.dp.toPx()
             val bottomPad = 12.dp.toPx()
             val sidePad = 8.dp.toPx()

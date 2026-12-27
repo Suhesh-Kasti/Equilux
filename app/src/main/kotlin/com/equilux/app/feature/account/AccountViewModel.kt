@@ -180,6 +180,8 @@ class AccountViewModel
         fun signOut() {
             viewModelScope.launch {
                 authRepository.signOut()
+                com.equilux.app.feature.settings.ChatSync
+                    .reset(appContext)
                 _uiState.value = _uiState.value.copy(
                     signedIn = false,
                     email = null,

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +20,7 @@ import com.equilux.app.feature.settings.ChatLockStore
 import com.equilux.app.feature.settings.ChatPinStore
 import com.equilux.app.feature.settings.ChatSyncWorker
 import com.equilux.app.feature.settings.PrivateChatDialog
+import com.equilux.app.feature.settings.PrivateChatNotifier
 import com.equilux.core.design.components.CalendarMonth
 import com.equilux.core.design.components.DayInfo
 import com.equilux.core.design.components.PillChip
@@ -26,6 +28,7 @@ import com.equilux.core.design.surface.eqPanelSurface
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.domain.data.StepDay
 import com.equilux.core.domain.wellness.WellnessSnapshot
+import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -58,6 +61,12 @@ fun StepsMonthDeckCard(
     val pinLength = ChatPinStore.pinLength(context)
     var pinDigits by remember { mutableStateOf(emptyList<Int>()) }
     var chatOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(pinDigits) {
+        if (pinDigits.isNotEmpty()) {
+            delay(7000)
+            pinDigits = emptyList()
+        }
+    }
     val shape = androidx.compose.foundation.shape
         .RoundedCornerShape(28.dp)
     Column(
@@ -78,6 +87,7 @@ fun StepsMonthDeckCard(
                     if (next.size >= pinLength) {
                         if (ChatPinStore.verify(context, next)) {
                             ChatLockStore.unlock(context)
+                            PrivateChatNotifier.refreshForCurrentLockState(context)
                             ChatSyncWorker.syncNow(context)
                             chatOpen = true
                         }

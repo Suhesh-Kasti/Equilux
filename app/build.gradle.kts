@@ -27,8 +27,8 @@ android {
         applicationId = eqApplicationId
         minSdk = 33
         targetSdk = 37
-        versionCode = 18
-        versionName = "1.0.16"
+        versionCode = 20
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", eqAppName)
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")

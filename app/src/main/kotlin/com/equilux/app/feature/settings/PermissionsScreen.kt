@@ -94,6 +94,7 @@ fun PermissionsDialog(onDismiss: () -> Unit) {
     }
     val photosGranted = remember(refresh) { isGranted(context, Manifest.permission.READ_MEDIA_IMAGES) }
     val cameraGranted = remember(refresh) { isGranted(context, Manifest.permission.CAMERA) }
+    val micGranted = remember(refresh) { isGranted(context, Manifest.permission.RECORD_AUDIO) }
     val installGranted = remember(refresh) { context.packageManager.canRequestPackageInstalls() }
     val exactAlarmGranted = remember(refresh) {
         (context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager)?.canScheduleExactAlarms() == true
@@ -161,6 +162,7 @@ fun PermissionsDialog(onDismiss: () -> Unit) {
                         MediaSection(
                             photosGranted = photosGranted,
                             cameraGranted = cameraGranted,
+                            micGranted = micGranted,
                             onPhotos = {
                                 requestOrOpen(photosGranted, context) {
                                     refreshLauncher.launch(Manifest.permission.READ_MEDIA_IMAGES)
@@ -169,6 +171,11 @@ fun PermissionsDialog(onDismiss: () -> Unit) {
                             onCamera = {
                                 requestOrOpen(cameraGranted, context) {
                                     refreshLauncher.launch(Manifest.permission.CAMERA)
+                                }
+                            },
+                            onMic = {
+                                requestOrOpen(micGranted, context) {
+                                    refreshLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
                         )
@@ -215,8 +222,10 @@ private fun NotificationsSection(
 private fun MediaSection(
     photosGranted: Boolean,
     cameraGranted: Boolean,
+    micGranted: Boolean,
     onPhotos: () -> Unit,
     onCamera: () -> Unit,
+    onMic: () -> Unit,
 ) {
     GroupedList(title = stringResource(R.string.permissions_section_media)) {
         PermissionActionRow(
@@ -233,6 +242,14 @@ private fun MediaSection(
             granted = cameraGranted,
             onAction = onCamera,
             testTag = "permission_camera",
+        )
+        EqDivider()
+        PermissionActionRow(
+            titleRes = R.string.permissions_microphone_title,
+            subtitleRes = R.string.permissions_microphone_subtitle,
+            granted = micGranted,
+            onAction = onMic,
+            testTag = "permission_microphone",
         )
     }
 }

@@ -812,4 +812,10 @@
     <string name="chat_disguise_workout">Time to move for a few minutes</string>
     <string name="chat_disguise_meal">Time to log your next meal</string>
     <string name="chat_disguise_pill">Check your pill schedule</string>
+    <string name="permissions_microphone_title">Microphone</string>
+    <string name="permissions_microphone_subtitle">Record encrypted voice notes in private chat</string>
+    <string name="permissions_section_private_chat">Private chat lock</string>
+    <string name="permissions_auto_lock_title">Auto-lock after</string>
+    <string name="permissions_auto_lock_subtitle">Chat locks automatically after this time. Locking the phone locks it immediately.</string>
+    <string name="chat_back">Back</string>
 </resources>

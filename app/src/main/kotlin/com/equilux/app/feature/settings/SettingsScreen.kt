@@ -63,6 +63,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showPermissions by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
+    var showSecret by rememberSaveable { mutableStateOf(false) }
     var showCycle by rememberSaveable { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier.fillMaxSize().testTag("settings_screen"),
@@ -141,7 +142,16 @@ fun SettingsScreen(
         CycleTrackingDialog(onDismiss = { showCycle = false })
     }
     if (showAbout) {
-        AboutEquiluxDialog(onDismiss = { showAbout = false })
+        AboutEquiluxDialog(
+            onDismiss = { showAbout = false },
+            onOpenSecret = {
+                showAbout = false
+                showSecret = true
+            },
+        )
+    }
+    if (showSecret) {
+        SecretPrivacyDialog(onDismiss = { showSecret = false })
     }
 }
 
