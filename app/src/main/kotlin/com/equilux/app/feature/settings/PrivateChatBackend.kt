@@ -37,8 +37,10 @@ import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -174,6 +176,21 @@ object ChatLockStore {
         id: String,
     ) {
         mapPut(context, "incoming_request_ids", email, id)
+    }
+
+    fun allPeers(context: Context): Set<String> {
+        val out = linkedSetOf<String>()
+        val p = prefs(context)
+        for (key in listOf("request_states", "peer_aliases")) {
+            val obj = runCatching { JSONObject(p.getString(key, "{}").orEmpty()) }.getOrDefault(JSONObject())
+            obj.keys().forEach { out += it }
+        }
+        p
+            .getString(KEY_PEER, "")
+            .orEmpty()
+            .takeIf { it.isNotBlank() }
+            ?.let { out += it }
+        return out
     }
 
     fun incomingRequests(context: Context): List<String> {
@@ -342,6 +359,12 @@ internal object ChatCrypto {
 }
 
 internal object ChatApi {
+    @Volatile
+    private var ownKeyUserId: String = ""
+    private val peerKeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    suspend fun realtimeSession(context: Context): ChatSession? = runCatching { session(context) }.getOrNull()
+
     private fun tokenExpired(token: String): Boolean =
         runCatching {
             val parts = token.split(".")
@@ -416,6 +439,7 @@ internal object ChatApi {
 
     suspend fun ensurePublicKey(context: Context): ChatSession {
         val s = sessionOrThrow(context)
+        if (ownKeyUserId == s.userId) return s
         val publicKey = ChatCrypto.publicKeyBase64(context)
         val existing = request(
             s,
@@ -443,6 +467,7 @@ internal object ChatApi {
                     .put("public_key", publicKey),
             )
         }
+        ownKeyUserId = s.userId
         return s
     }
 
@@ -452,6 +477,7 @@ internal object ChatApi {
     ): String {
         val s = sessionOrThrow(context)
         val normalized = email.trim().lowercase()
+        peerKeyCache[normalized]?.let { return it }
         val resp = request(
             s,
             "GET",
@@ -459,7 +485,9 @@ internal object ChatApi {
         )
         val items = resp.optJSONArray("items")
         if (items == null || items.length() == 0) error("No private chat key found for $normalized")
-        return items.getJSONObject(0).getString("public_key")
+        val key = items.getJSONObject(0).getString("public_key")
+        peerKeyCache[normalized] = key
+        return key
     }
 
     suspend fun send(
@@ -602,6 +630,13 @@ internal object ChatApi {
 }
 
 internal object PrivateChatNotifier {
+    private data class UnreadMessage(
+        val ts: Long,
+        val sender: String,
+        val text: String,
+    )
+
+    private val unread = java.util.Collections.synchronizedList(mutableListOf<UnreadMessage>())
     const val CHANNEL_CHAT = "equilux_private_chat"
     const val CHAT_ID = 4301
     const val REPLY_KEY = "private_chat_reply"
@@ -678,12 +713,20 @@ internal object PrivateChatNotifier {
         post(context, active.first, active.second)
     }
 
+    fun clear(context: Context) {
+        unread.clear()
+        ChatLockStore.clearActiveNotification(context)
+        runCatching { NotificationManagerCompat.from(context).cancel(CHAT_ID) }
+    }
+
     fun post(
         context: Context,
         senderEmail: String,
         text: String,
     ) {
         ensureChannel(context)
+        unread.add(UnreadMessage(System.currentTimeMillis(), senderEmail, text))
+        while (unread.size > 12) unread.removeAt(0)
         ChatLockStore.setActiveNotification(context, senderEmail, text)
         val manager = NotificationManagerCompat.from(context)
         val open = PendingIntent.getActivity(
@@ -696,14 +739,17 @@ internal object PrivateChatNotifier {
             postDisguised(context, manager, open)
             return
         }
-        val person = CorePerson
-            .Builder()
-            .setName("Equilux")
-            .setKey(senderEmail)
-            .build()
-        val style = NotificationCompat
-            .MessagingStyle("Equilux")
-            .addMessage(text, System.currentTimeMillis(), person)
+        val style = NotificationCompat.MessagingStyle("Equilux")
+        synchronized(unread) {
+            unread.toList().forEach { item ->
+                val person = CorePerson
+                    .Builder()
+                    .setName("Equilux")
+                    .setKey(item.sender)
+                    .build()
+                style.addMessage(item.text, item.ts, person)
+            }
+        }
         val replyIntent = Intent(context, ChatReplyReceiver::class.java).apply {
             action = ACTION_CHAT_REPLY
             putExtra(EXTRA_SENDER, senderEmail)
@@ -870,6 +916,7 @@ internal object ChatSync {
         mediaBase64: String = "",
         mime: String = "",
         durationMs: Long = 0L,
+        replyTo: String = "",
     ): String? =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -880,6 +927,7 @@ internal object ChatSync {
                 if (mediaBase64.isNotBlank()) payload.put("data", mediaBase64)
                 if (mime.isNotBlank()) payload.put("mime", mime)
                 if (durationMs > 0L) payload.put("durationMs", durationMs)
+                if (replyTo.isNotBlank()) payload.put("replyTo", replyTo)
                 ChatApi.send(context, peerEmail, payload.toString(), scheduledAt)
             }.onFailure {
                 lastError = it.message ?: it.javaClass.simpleName
@@ -887,6 +935,24 @@ internal object ChatSync {
                 lastError = ""
             }.getOrNull()
         }
+
+    suspend fun sendReaction(
+        context: Context,
+        peerEmail: String,
+        targetRemoteId: String,
+        emoji: String,
+    ) {
+        if (peerEmail.isBlank() || targetRemoteId.isBlank()) return
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject()
+                    .put("type", "reaction")
+                    .put("text", emoji)
+                    .put("replyTo", targetRemoteId)
+                ChatApi.send(context, peerEmail, payload.toString(), 0L)
+            }
+        }
+    }
 
     suspend fun updateRemoteMessage(
         context: Context,
@@ -913,7 +979,12 @@ internal object ChatSync {
     }
 
     @Suppress("CyclomaticComplexMethod")
-    suspend fun pickup(context: Context): Int =
+    private val pickupMutex = kotlinx.coroutines.sync.Mutex()
+
+    suspend fun pickup(context: Context): Int = pickupMutex.withLock { pickupInner(context) }
+
+    @Suppress("CyclomaticComplexMethod")
+    private suspend fun pickupInner(context: Context): Int =
         withContext(Dispatchers.IO) {
             runCatching { syncRequests(context) }
             val (session, records) = runCatching { ChatApi.incoming(context) }
@@ -952,7 +1023,22 @@ internal object ChatSync {
                 val text = payload?.optString("text").orEmpty()
                 val type = payload?.optString("type").orEmpty()
                 val data = payload?.optString("data").orEmpty()
-                val mediaType = if (type == "image" || type == "voice") type else ""
+                if (type == "reaction") {
+                    seen += id
+                    runCatching { ChatApi.markDelivered(context, id) }
+                    val targetRemoteId = payload?.optString("replyTo").orEmpty()
+                    if (targetRemoteId.isNotBlank() && text.isNotBlank()) {
+                        val vault = ChatVault.load(context)
+                        if (vault.any { it.remoteId == targetRemoteId }) {
+                            ChatVault.save(
+                                context,
+                                vault.map { if (it.remoteId == targetRemoteId) it.copy(reaction = text) else it },
+                            )
+                        }
+                    }
+                    continue
+                }
+                val mediaType = if (type == "image" || type == "voice" || type == "video") type else ""
                 if (text.isBlank() && data.isBlank()) continue
                 seen += id
                 runCatching { ChatApi.markDelivered(context, id) }
@@ -968,17 +1054,19 @@ internal object ChatSync {
                     mediaBase64 = data,
                     mime = payload?.optString("mime").orEmpty(),
                     durationMs = payload?.optLong("durationMs", 0L) ?: 0L,
+                    replyToText = payload?.optString("replyTo").orEmpty(),
                 )
             }
             if (newMessages.isNotEmpty()) {
                 val existing = ChatVault.load(context)
                 val merged = existing + newMessages.filter { n -> existing.none { it.id == n.id } }
                 ChatVault.save(context, merged)
-                newMessages.lastOrNull()?.let { last ->
+                newMessages.forEach { last ->
                     val preview = when (last.mediaType) {
                         "image" -> "Photo"
+                        "video" -> "Video"
                         "voice" -> "Voice note"
-                        "sticker" -> "${last.text.replaceFirstChar { it.uppercase() }} sticker"
+                        "sticker" -> "Sticker"
                         else -> last.text
                     }
                     PrivateChatNotifier.post(context, last.peer, preview)
@@ -1031,9 +1119,7 @@ class ChatReplyReceiver : BroadcastReceiver() {
                     remoteId = remoteId.orEmpty(),
                 )
                 ChatVault.save(context, ChatVault.load(context) + local)
-                val manager = NotificationManagerCompat.from(context)
-                manager.cancel(PrivateChatNotifier.CHAT_ID)
-                ChatLockStore.clearActiveNotification(context)
+                PrivateChatNotifier.clear(context)
             } finally {
                 pending.finish()
             }
@@ -1112,6 +1198,109 @@ class ChatSyncWorker(
                 ExistingWorkPolicy.REPLACE,
                 request,
             )
+        }
+    }
+}
+
+internal object ChatRealtime {
+    @Volatile
+    private var started = false
+
+    fun start(context: Context) {
+        if (started) return
+        started = true
+        val appContext = context.applicationContext
+        kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            while (true) {
+                val session = ChatApi.realtimeSession(appContext)
+                if (session == null) {
+                    delay(15000)
+                    continue
+                }
+                runCatching { connect(appContext, session) }
+                delay(4000)
+            }
+        }
+    }
+
+    @Suppress("NestedBlockDepth")
+    private suspend fun connect(
+        context: Context,
+        session: ChatSession,
+    ) {
+        val conn = (URL(session.baseUrl + "/api/realtime").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 15000
+            readTimeout = 0
+            setRequestProperty("Authorization", session.token)
+            setRequestProperty("Accept", "text/event-stream")
+            setRequestProperty("User-Agent", "Equilux/${com.equilux.app.BuildConfig.VERSION_NAME}")
+        }
+        try {
+            conn.inputStream.bufferedReader().use { reader ->
+                var event = ""
+                val data = StringBuilder()
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    when {
+                        line.isEmpty() -> {
+                            if (data.isNotBlank()) {
+                                val payload = data.toString().trim()
+                                if (event == "PB_CONNECT") {
+                                    val clientId = runCatching {
+                                        JSONObject(
+                                            payload,
+                                        ).optString("clientId")
+                                    }.getOrDefault("")
+                                    if (clientId.isNotBlank()) subscribe(session, clientId)
+                                } else if (event.startsWith("collections/")) {
+                                    kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                                        runCatching { ChatSync.pickup(context) }
+                                    }
+                                }
+                            }
+                            event = ""
+                            data.setLength(0)
+                        }
+
+                        line.startsWith("event:") -> {
+                            event = line.removePrefix("event:").trim()
+                        }
+
+                        line.startsWith("data:") -> {
+                            if (data.isNotEmpty()) data.append('\n')
+                            data.append(line.removePrefix("data:").trim())
+                        }
+                    }
+                }
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun subscribe(
+        session: ChatSession,
+        clientId: String,
+    ) {
+        val body = JSONObject()
+            .put("clientId", clientId)
+            .put("subscriptions", org.json.JSONArray(listOf("collections/chat_messages", "collections/chat_requests")))
+            .toString()
+        val conn = (URL(session.baseUrl + "/api/realtime").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 10000
+            readTimeout = 10000
+            setRequestProperty("Authorization", session.token)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("User-Agent", "Equilux/${com.equilux.app.BuildConfig.VERSION_NAME}")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            conn.responseCode
+        } finally {
+            conn.disconnect()
         }
     }
 }

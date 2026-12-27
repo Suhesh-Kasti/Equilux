@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
 import com.equilux.app.feature.settings.ChatLockStore
+import com.equilux.app.feature.settings.ChatRealtime
 import com.equilux.app.feature.settings.ChatSyncWorker
 import com.equilux.app.feature.settings.PrivateChatNotifier
 import com.equilux.app.notifications.EquiluxNotifications
@@ -40,5 +41,6 @@ class EquiluxApplication : Application() {
         NotificationPlannerWorker.schedule(this)
         EquiluxNotifications.ensureChannels(this)
         ChatSyncWorker.schedule(this)
+        ChatRealtime.start(this)
     }
 }

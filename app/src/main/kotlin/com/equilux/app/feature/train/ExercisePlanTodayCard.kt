@@ -2,12 +2,15 @@ package com.equilux.app.feature.train
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,7 +59,7 @@ fun ExercisePlanTodayCard(
             .eqPanelSurface(shape = RoundedCornerShape(24.dp))
             .padding(EqSpacing.m)
             .testTag("exercise_plan_today_card"),
-        verticalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(EqSpacing.s),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -81,30 +84,37 @@ fun ExercisePlanTodayCard(
             )
         } else {
             planned.forEach { item ->
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .eqPanelSurface(shape = RoundedCornerShape(18.dp))
                         .clickable { selected = item }
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("today_exercise_${item.exerciseId}"),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = item.name,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.ink,
+                            modifier = Modifier.weight(1f),
                         )
                         Text(
-                            text = "${item.muscleGroup} · ${item.equipment}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.secondaryText,
+                            text = "~${item.estimatedKcal} kcal",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
                         )
                     }
                     Text(
-                        text = "${item.sets} × ${item.reps} ${item.unit} · ~${item.estimatedKcal} kcal",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.accent,
+                        text = "${item.muscleGroup} · ${item.equipment}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.secondaryText,
+                    )
+                    Text(
+                        text = "${item.sets} sets × ${item.reps} ${item.unit}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.ink,
                     )
                 }
             }
@@ -139,84 +149,130 @@ private fun ExerciseDetailSheet(
     var aiBusy by remember { mutableStateOf(false) }
     var aiError by remember { mutableStateOf("") }
     EqBottomSheet(visible = true, onDismiss = onDismiss, title = item.name) {
-        Text(
-            text = "${item.muscleGroup} · ${item.equipment}",
-            style = MaterialTheme.typography.labelLarge,
-            color = colors.accent,
-        )
-        Text(
-            text = stringResource(
-                R.string.train_exercise_detail_summary,
-                item.sets,
-                item.reps,
-                item.unit,
-                item.estimatedKcal,
-            ),
-            style = MaterialTheme.typography.titleMedium,
-            color = colors.ink,
-        )
-        Text(
-            text = stringResource(R.string.train_exercise_detail_targets, item.muscleGroup),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryText,
-        )
-        Text(
-            text = stringResource(R.string.train_exercise_detail_howto),
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-            color = colors.ink,
-        )
-        cues.forEach { cue ->
-            Text(text = "• $cue", style = MaterialTheme.typography.bodySmall, color = colors.ink)
-        }
-        PillChip(
-            text = stringResource(
-                if (aiBusy) R.string.train_exercise_ai_thinking else R.string.train_exercise_ai_details,
-            ),
-            selected = aiBusy,
-            onClick = {
-                if (!aiBusy) {
-                    aiBusy = true
-                    aiError = ""
-                    scope.launch {
-                        val result = runCatching {
-                            AiController.explainExercise(
-                                context = context,
-                                settings = aiSettings,
-                                exerciseName = item.name,
-                                muscleGroup = item.muscleGroup,
-                                equipment = item.equipment,
-                            )
-                        }.getOrElse { Result.failure(it) }
-                        result
-                            .onSuccess { aiText = it }
-                            .onFailure { aiError = it.message ?: "AI details unavailable right now." }
-                        aiBusy = false
-                    }
-                }
-            },
-            modifier = Modifier.testTag("exercise_ai_details"),
-        )
-        if (aiText.isNotBlank()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(EqSpacing.m),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .eqPanelSurface(shape = RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "${item.muscleGroup} · ${item.equipment}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colors.accent,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.train_exercise_detail_summary,
+                        item.sets,
+                        item.reps,
+                        item.unit,
+                        item.estimatedKcal,
+                    ),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.ink,
+                )
+                Text(
+                    text = stringResource(R.string.train_exercise_detail_targets, item.muscleGroup),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                )
+            }
             Text(
-                text = aiText,
-                style = MaterialTheme.typography.bodyMedium,
+                text = stringResource(R.string.train_exercise_detail_howto),
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                 color = colors.ink,
-                modifier = Modifier.testTag("exercise_ai_text"),
+            )
+            cues.forEach { cue ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.padding(top = 7.dp).size(5.dp).background(colors.accent, RoundedCornerShape(50)))
+                    Text(
+                        text = cue,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            PillChip(
+                text = stringResource(
+                    if (aiBusy) R.string.train_exercise_ai_thinking else R.string.train_exercise_ai_details,
+                ),
+                selected = aiBusy,
+                onClick = {
+                    if (!aiBusy) {
+                        aiBusy = true
+                        aiError = ""
+                        scope.launch {
+                            val result = runCatching {
+                                AiController.explainExercise(
+                                    context = context,
+                                    settings = aiSettings,
+                                    exerciseName = item.name,
+                                    muscleGroup = item.muscleGroup,
+                                    equipment = item.equipment,
+                                )
+                            }.getOrElse { Result.failure(it) }
+                            result
+                                .onSuccess { aiText = it }
+                                .onFailure { aiError = it.message ?: "AI details unavailable right now." }
+                            aiBusy = false
+                        }
+                    }
+                },
+                modifier = Modifier.testTag("exercise_ai_details"),
+            )
+            if (aiBusy) {
+                Text(
+                    "Asking AI for target muscles, setup and form tips...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryText,
+                )
+            }
+            if (aiText.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .eqPanelSurface(shape = RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "AI exercise guide",
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = colors.accent,
+                    )
+                    Text(
+                        text = aiText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        modifier = Modifier.fillMaxWidth().testTag("exercise_ai_text"),
+                    )
+                }
+            }
+            if (aiError.isNotBlank()) {
+                Text(aiError, style = MaterialTheme.typography.bodySmall, color = colors.data.warning.deep)
+            }
+            PrimaryPillButton(
+                text = stringResource(R.string.train_exercise_watch_video),
+                onClick = {
+                    val query = android.net.Uri.encode("${item.name} exercise proper form")
+                    val intent =
+                        Intent(Intent.ACTION_VIEW, "https://www.youtube.com/results?search_query=$query".toUri())
+                    runCatching { context.startActivity(intent) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            PillChip(
+                text = stringResource(R.string.health_rationale_close),
+                onClick = onDismiss,
+                modifier = Modifier.testTag("exercise_detail_close"),
             )
         }
-        if (aiError.isNotBlank()) {
-            Text(aiError, style = MaterialTheme.typography.bodySmall, color = colors.data.warning.deep)
-        }
-        PrimaryPillButton(
-            text = stringResource(R.string.train_exercise_watch_video),
-            onClick = {
-                val query = android.net.Uri.encode("${item.name} exercise proper form")
-                val intent = Intent(Intent.ACTION_VIEW, "https://www.youtube.com/results?search_query=$query".toUri())
-                runCatching { context.startActivity(intent) }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        PillChip(text = stringResource(R.string.health_rationale_close), onClick = onDismiss)
     }
 }
 

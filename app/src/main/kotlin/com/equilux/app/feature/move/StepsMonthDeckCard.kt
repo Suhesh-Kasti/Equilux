@@ -87,7 +87,7 @@ fun StepsMonthDeckCard(
                     if (next.size >= pinLength) {
                         if (ChatPinStore.verify(context, next)) {
                             ChatLockStore.unlock(context)
-                            PrivateChatNotifier.refreshForCurrentLockState(context)
+                            PrivateChatNotifier.clear(context)
                             ChatSyncWorker.syncNow(context)
                             chatOpen = true
                         }

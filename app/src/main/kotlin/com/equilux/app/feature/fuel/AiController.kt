@@ -393,7 +393,7 @@ object AiController {
                     systemPrompt = "You are a certified strength coach explaining exercise technique safely " +
                         "and concisely.",
                     userPrompt = prompt,
-                    maxTokens = 550,
+                    maxTokens = 1_200,
                 )
                 if (result.isSuccess) return result
                 val error = result.exceptionOrNull()

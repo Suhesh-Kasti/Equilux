@@ -5,6 +5,8 @@
     "TooManyFunctions",
     "MagicNumber",
     "ReturnCount",
+    "MaxLineLength",
+    "LongParameterList",
 )
 
 package com.equilux.app.feature.settings
@@ -12,22 +14,21 @@ package com.equilux.app.feature.settings
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
-import android.view.ViewGroup
-import android.widget.MediaController
-import android.widget.VideoView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,17 +40,14 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -65,7 +63,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -78,17 +75,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -98,14 +92,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.core.content.edit
 import com.equilux.app.R
 import com.equilux.core.design.components.PillChip
 import com.equilux.core.design.icons.EqIcons
+import com.equilux.core.design.scene.EqCompanionStyle
+import com.equilux.core.design.scene.LumiMood
 import com.equilux.core.design.surface.eqGlassSurface
 import com.equilux.core.design.tokens.EqSpacing
 import com.equilux.core.design.tokens.LocalEqColors
@@ -113,273 +107,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.KeyStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
-internal data class ChatMessage(
-    val id: String,
-    val text: String,
-    val ts: Long,
-    val mine: Boolean = true,
-    val deletedForBoth: Boolean = false,
-    val editedAt: Long = 0L,
-    val scheduledAt: Long = 0L,
-    val sticker: Boolean = false,
-    val peer: String = "",
-    val remoteId: String = "",
-    val mediaType: String = "",
-    val mediaBase64: String = "",
-    val mime: String = "",
-    val durationMs: Long = 0L,
-    val delivered: Boolean = false,
+private data class ThreadSummary(
+    val peer: String,
+    val alias: String,
+    val preview: String,
+    val lastTs: Long,
+    val pending: Boolean,
 )
-
-internal object ChatVault {
-    private const val ALIAS = "equilux_private_chat_key"
-    private const val PREFS = "equilux_private_chat"
-    private const val KEY_DATA = "vault"
-
-    fun load(context: Context): List<ChatMessage> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_DATA, null) ?: return emptyList()
-        return runCatching {
-            val list = JSONArray(decrypt(raw))
-            val out = mutableListOf<ChatMessage>()
-            for (i in 0 until list.length()) {
-                val o = list.getJSONObject(i)
-                out += ChatMessage(
-                    id = o.getString("id"),
-                    text = o.optString("text"),
-                    ts = o.optLong("ts"),
-                    mine = o.optBoolean("mine", true),
-                    deletedForBoth = o.optBoolean("deletedForBoth", false),
-                    editedAt = o.optLong("editedAt", 0L),
-                    scheduledAt = o.optLong("scheduledAt", 0L),
-                    sticker = o.optBoolean("sticker", false),
-                    peer = o.optString("peer", ""),
-                    remoteId = o.optString("remoteId", ""),
-                    mediaType = o.optString("mediaType", ""),
-                    mediaBase64 = o.optString("mediaBase64", ""),
-                    mime = o.optString("mime", ""),
-                    durationMs = o.optLong("durationMs", 0L),
-                    delivered = o.optBoolean("delivered", false),
-                )
-            }
-            out
-        }.getOrDefault(emptyList())
-    }
-
-    fun save(
-        context: Context,
-        messages: List<ChatMessage>,
-    ) {
-        val array = JSONArray()
-        messages.forEach { m ->
-            array.put(
-                JSONObject()
-                    .put("id", m.id)
-                    .put("text", m.text)
-                    .put("ts", m.ts)
-                    .put("mine", m.mine)
-                    .put("deletedForBoth", m.deletedForBoth)
-                    .put("editedAt", m.editedAt)
-                    .put("scheduledAt", m.scheduledAt)
-                    .put("sticker", m.sticker)
-                    .put("peer", m.peer)
-                    .put("remoteId", m.remoteId)
-                    .put("mediaType", m.mediaType)
-                    .put("mediaBase64", m.mediaBase64)
-                    .put("mime", m.mime)
-                    .put("durationMs", m.durationMs)
-                    .put("delivered", m.delivered),
-            )
-        }
-        runCatching {
-            context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
-                putString(KEY_DATA, encrypt(array.toString()))
-            }
-        }
-    }
-
-    fun clear(context: Context) {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit { clear() }
-    }
-
-    private fun key(): SecretKey {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec
-                .Builder(
-                    ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
-                ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .build(),
-        )
-        return generator.generateKey()
-    }
-
-    private fun encrypt(plain: String): String {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
-        return Base64.encodeToString(cipher.iv + encrypted, Base64.NO_WRAP)
-    }
-
-    private fun decrypt(encoded: String): String {
-        val bytes = Base64.decode(encoded, Base64.NO_WRAP)
-        val iv = bytes.copyOfRange(0, 12)
-        val payload = bytes.copyOfRange(12, bytes.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(payload), Charsets.UTF_8)
-    }
-}
-
-private object ChatMedia {
-    fun encodeImage(
-        context: Context,
-        uri: Uri,
-    ): String? {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
-        val scale = minOf(1f, 1024f / maxOf(bitmap.width, bitmap.height))
-        val scaled = if (scale < 1f) {
-            Bitmap.createScaledBitmap(
-                bitmap,
-                (bitmap.width * scale).toInt().coerceAtLeast(1),
-                (bitmap.height * scale).toInt().coerceAtLeast(1),
-                true,
-            )
-        } else {
-            bitmap
-        }
-        val out = ByteArrayOutputStream()
-        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
-        if (scaled !== bitmap) scaled.recycle()
-        bitmap.recycle()
-        val data = out.toByteArray()
-        return if (data.size > 850_000) null else Base64.encodeToString(data, Base64.NO_WRAP)
-    }
-
-    fun encodeVideo(
-        context: Context,
-        uri: Uri,
-        maxBytes: Int = 3_000_000,
-    ): String? {
-        val bytes = context.contentResolver.openInputStream(uri)?.use {
-            val all = it.readBytes()
-            if (all.size > maxBytes) return null
-            all
-        } ?: return null
-        return Base64.encodeToString(bytes, Base64.NO_WRAP)
-    }
-
-    fun newRecording(context: Context): Pair<MediaRecorder, File>? =
-        runCatching {
-            val file = File(context.cacheDir, "voice_${System.currentTimeMillis()}.m4a")
-            val recorder = MediaRecorder(context)
-            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
-            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            recorder.setAudioEncodingBitRate(48_000)
-            recorder.setAudioSamplingRate(22_050)
-            recorder.setOutputFile(file.absolutePath)
-            recorder.prepare()
-            recorder.start()
-            recorder to file
-        }.getOrNull()
-}
-
-private fun chatIcon(
-    name: String,
-    pathData: String,
-): ImageVector =
-    ImageVector
-        .Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
-        .apply {
-            addPath(
-                pathData = PathParser().parsePathString(pathData).toNodes(),
-                fill = SolidColor(Color.Black),
-            )
-        }.build()
-
-@Suppress("MaxLineLength")
-private object ChatIcons {
-    val Send: ImageVector by lazy { chatIcon("Send", "M2.01 21L23 12 2.01 3 2 10l15 2-15 2z") }
-    val Photo: ImageVector by lazy {
-        chatIcon(
-            "Photo",
-            "M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z",
-        )
-    }
-    val Video: ImageVector by lazy {
-        chatIcon(
-            "Video",
-            "M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z",
-        )
-    }
-    val Mic: ImageVector by lazy {
-        chatIcon(
-            "Mic",
-            "M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.49 6-3.31 6-6.72h-1.7z",
-        )
-    }
-    val Smile: ImageVector by lazy {
-        chatIcon(
-            "Smile",
-            "M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z",
-        )
-    }
-    val Play: ImageVector by lazy { chatIcon("Play", "M8 5v14l11-7z") }
-    val Pause: ImageVector by lazy { chatIcon("Pause", "M6 19h4V5H6v14zm8-14v14h4V5h-4z") }
-    val Stop: ImageVector by lazy { chatIcon("Stop", "M6 6h12v12H6z") }
-    val Check: ImageVector by lazy { chatIcon("Check", "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z") }
-    val DoubleCheck: ImageVector by lazy {
-        chatIcon(
-            "DoubleCheck",
-            "M18 7l-1.41-1.41-6.34 6.34 1.41 1.41L18 7zm4.24-1.41L11.66 16.17 7.48 12l-1.41 1.41L11.66 19l12-12-1.42-1.41zM.41 13.41L6 19l1.41-1.41L1.83 12 .41 13.41z",
-        )
-    }
-    val Attach: ImageVector by lazy {
-        chatIcon(
-            "Attach",
-            "M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z",
-        )
-    }
-}
-
-private val emojiStickers = listOf(
-    intArrayOf(0x1F600),
-    intArrayOf(0x1F602),
-    intArrayOf(0x1F970),
-    intArrayOf(0x1F60E),
-    intArrayOf(0x1F914),
-    intArrayOf(0x1F634),
-    intArrayOf(0x2764, 0xFE0F),
-    intArrayOf(0x1F525),
-    intArrayOf(0x2728),
-    intArrayOf(0x1F44D),
-    intArrayOf(0x1F389),
-    intArrayOf(0x1F319),
-    intArrayOf(0x2615),
-    intArrayOf(0x1F340),
-    intArrayOf(0x1F3CB, 0xFE0F),
-    intArrayOf(0x1F680),
-).map { cps -> cps.joinToString("") { String(Character.toChars(it)) } }
 
 @Composable
 fun PrivateChatDialog(onDismiss: () -> Unit) {
@@ -387,35 +126,39 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     val colors = LocalEqColors.current
     val listState = rememberLazyListState()
-    var messages by remember { mutableStateOf<List<ChatMessage>>(ChatVault.load(context)) }
+    val focusManager = LocalFocusManager.current
+    var messages by remember { mutableStateOf(ChatVault.load(context)) }
     var input by rememberSaveable { mutableStateOf("") }
+    var activePeer by rememberSaveable { mutableStateOf("") }
+    var newChatMode by rememberSaveable { mutableStateOf(false) }
+    var peer by rememberSaveable { mutableStateOf("") }
+    var alias by rememberSaveable { mutableStateOf("") }
+    var requestState by rememberSaveable { mutableStateOf("") }
+    var incomingRequests by remember { mutableStateOf(ChatLockStore.incomingRequests(context)) }
+    var showContact by rememberSaveable { mutableStateOf(false) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf("") }
+    var menuMessageId by rememberSaveable { mutableStateOf("") }
     var editId by rememberSaveable { mutableStateOf("") }
     var editText by rememberSaveable { mutableStateOf("") }
+    var replyToId by rememberSaveable { mutableStateOf("") }
     var scheduleText by rememberSaveable { mutableStateOf("") }
     var scheduleOpen by rememberSaveable { mutableStateOf(false) }
     var emojiOpen by rememberSaveable { mutableStateOf(false) }
     var emojiTab by rememberSaveable { mutableStateOf("Emoji") }
     var attachOpen by rememberSaveable { mutableStateOf(false) }
-    var searchOpen by rememberSaveable { mutableStateOf(false) }
-    var query by rememberSaveable { mutableStateOf("") }
     var notice by rememberSaveable { mutableStateOf("") }
-    var peer by rememberSaveable { mutableStateOf(ChatLockStore.peerEmail(context)) }
-    var alias by rememberSaveable { mutableStateOf(ChatLockStore.aliasFor(context, ChatLockStore.peerEmail(context))) }
-    var requestState by rememberSaveable {
-        mutableStateOf(ChatLockStore.requestState(context, ChatLockStore.peerEmail(context)))
-    }
-    var incomingRequests by remember { mutableStateOf(ChatLockStore.incomingRequests(context)) }
-    var showContact by rememberSaveable {
-        mutableStateOf(
-            ChatLockStore.peerEmail(context).isBlank() ||
-                ChatLockStore.aliasFor(context, ChatLockStore.peerEmail(context)).isBlank(),
-        )
-    }
+    var viewer by remember { mutableStateOf<ChatMessage?>(null) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recFile by remember { mutableStateOf<File?>(null) }
     var recStarted by remember { mutableStateOf(0L) }
     var recording by remember { mutableStateOf(false) }
+
+    fun persistLocal(next: List<ChatMessage>) {
+        messages = next
+        ChatVault.save(context, next)
+    }
 
     fun updateRemoteId(
         localId: String,
@@ -426,14 +169,48 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         messages = current
     }
 
-    fun persistLocal(next: List<ChatMessage>) {
-        messages = next
-        ChatVault.save(context, next)
+    fun refreshRequests() {
+        requestState = if (activePeer.isNotBlank()) ChatLockStore.requestState(context, activePeer) else requestState
+        incomingRequests = ChatLockStore.incomingRequests(context)
     }
 
-    fun refreshRequests() {
-        requestState = ChatLockStore.requestState(context, peer)
-        incomingRequests = ChatLockStore.incomingRequests(context)
+    fun enterThread(email: String) {
+        activePeer = email
+        peer = email
+        alias = ChatLockStore.aliasFor(context, email)
+        requestState = ChatLockStore.requestState(context, email)
+        showContact = false
+        newChatMode = false
+        searchOpen = false
+        query = ""
+        selectedId = ""
+        menuMessageId = ""
+        editId = ""
+        replyToId = ""
+        input = ""
+        emojiOpen = false
+        attachOpen = false
+        scheduleOpen = false
+        notice = ""
+    }
+
+    fun goList() {
+        activePeer = ""
+        peer = ""
+        alias = ""
+        requestState = ""
+        showContact = false
+        newChatMode = false
+        searchOpen = false
+        query = ""
+        selectedId = ""
+        menuMessageId = ""
+        editId = ""
+        replyToId = ""
+        emojiOpen = false
+        attachOpen = false
+        notice = ""
+        refreshRequests()
     }
 
     fun sendChatRequest() {
@@ -444,11 +221,7 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         scope.launch {
             val ok = ChatSync.sendRequest(context, peer)
             refreshRequests()
-            notice = if (ok) {
-                "Chat request sent. Waiting for acceptance."
-            } else {
-                "Request failed. Check connection or sign in again."
-            }
+            notice = if (ok) "Chat request sent. Waiting for acceptance." else "Request failed. Check connection."
         }
     }
 
@@ -463,15 +236,24 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                     ChatLockStore.setPeerEmail(context, email)
                     peer = email
                     alias = ChatLockStore.aliasFor(context, email)
-                    notice = "Chat request accepted."
-                } else {
-                    notice = "Chat request rejected."
+                    if (activePeer.isBlank()) {
+                        activePeer = email
+                        newChatMode = false
+                        showContact = false
+                    }
                 }
             } else {
                 notice = "Could not update request. Try again."
             }
             refreshRequests()
+            if (ChatLockStore.requestState(context, peer) == "accepted") showContact = false
         }
+    }
+
+    fun replySnippet(): String {
+        val target = messages.firstOrNull { it.id == replyToId } ?: return ""
+        replyToId = ""
+        return messagePreview(target).take(90)
     }
 
     fun sendMedia(
@@ -479,12 +261,12 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         data: String,
         mime: String,
     ) {
-        if (peer.isBlank()) {
-            notice = "Saved locally. Add a contact email to send encrypted."
+        if (msg.peer.isBlank()) {
+            notice = "Saved locally."
             return
         }
-        if (ChatLockStore.requestState(context, peer) != "accepted") {
-            notice = "Chat request must be accepted before sending."
+        if (ChatLockStore.requestState(context, msg.peer) != "accepted") {
+            notice = "Chat request must be accepted first."
             showContact = true
             return
         }
@@ -499,12 +281,13 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                 mediaBase64 = data,
                 mime = mime,
                 durationMs = msg.durationMs,
+                replyTo = msg.replyToText,
             )
             if (remoteId != null) {
                 updateRemoteId(msg.id, remoteId)
-                notice = "Encrypted and sent."
+                notice = ""
             } else {
-                notice = "Saved locally. Send failed. Check connection or sign in again."
+                notice = "Send failed. Check connection or sign in again."
             }
         }
     }
@@ -519,7 +302,12 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         if (activeRecorder == null || file == null) return
         runCatching { activeRecorder.stop() }
         runCatching { activeRecorder.release() }
-        val data = runCatching { Base64.encodeToString(file.readBytes(), Base64.NO_WRAP) }.getOrNull()
+        val data = runCatching {
+            android.util.Base64.encodeToString(
+                file.readBytes(),
+                android.util.Base64.NO_WRAP,
+            )
+        }.getOrNull()
         runCatching { file.delete() }
         if (data.isNullOrBlank()) {
             notice = "Could not save voice note."
@@ -532,11 +320,12 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                 .toString(),
             text = "",
             ts = System.currentTimeMillis(),
-            peer = peer,
+            peer = activePeer,
             mediaType = "voice",
             mediaBase64 = data,
             mime = "audio/mp4",
             durationMs = duration,
+            replyToText = replySnippet(),
         )
         val next = ChatVault.load(context) + msg
         messages = next
@@ -559,19 +348,6 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         notice = "Recording voice note (max 60s)."
     }
 
-    fun toggleVoice() {
-        if (recording) {
-            finishVoice()
-        } else if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            startVoice()
-        } else {
-            notice = "Microphone permission is needed for voice notes."
-        }
-    }
-
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startVoice() else notice = "Microphone permission is required for voice notes."
     }
@@ -579,8 +355,7 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
     fun requestVoice() {
         if (recording) {
             finishVoice()
-        } else if (
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
         ) {
             startVoice()
@@ -590,7 +365,7 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
     }
 
     val imageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+        if (uri != null && activePeer.isNotBlank()) {
             scope.launch {
                 val data = withContext(Dispatchers.IO) { ChatMedia.encodeImage(context, uri) }
                 if (data == null) {
@@ -603,10 +378,11 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                         .toString(),
                     text = "",
                     ts = System.currentTimeMillis(),
-                    peer = peer,
+                    peer = activePeer,
                     mediaType = "image",
                     mediaBase64 = data,
                     mime = "image/jpeg",
+                    replyToText = replySnippet(),
                 )
                 val next = ChatVault.load(context) + msg
                 messages = next
@@ -617,7 +393,7 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
         }
     }
     val videoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+        if (uri != null && activePeer.isNotBlank()) {
             scope.launch {
                 val data = withContext(Dispatchers.IO) { ChatMedia.encodeVideo(context, uri) }
                 if (data == null) {
@@ -630,10 +406,11 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                         .toString(),
                     text = "",
                     ts = System.currentTimeMillis(),
-                    peer = peer,
+                    peer = activePeer,
                     mediaType = "video",
                     mediaBase64 = data,
                     mime = "video/mp4",
+                    replyToText = replySnippet(),
                 )
                 val next = ChatVault.load(context) + msg
                 messages = next
@@ -645,6 +422,12 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
     }
 
     fun sendSticker(sticker: String) {
+        if (activePeer.isBlank()) return
+        if (ChatLockStore.requestState(context, activePeer) != "accepted") {
+            notice = "Chat request must be accepted first."
+            showContact = true
+            return
+        }
         val msg = ChatMessage(
             id = java.util.UUID
                 .randomUUID()
@@ -652,31 +435,49 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
             text = sticker,
             ts = System.currentTimeMillis(),
             sticker = true,
-            peer = peer,
+            peer = activePeer,
+            replyToText = replySnippet(),
         )
         persistLocal(messages + msg)
         ChatLockStore.touch(context)
-        notice = if (peer.isBlank()) "Saved locally. Add a contact email to send encrypted." else ""
-        if (peer.isNotBlank() && ChatLockStore.requestState(context, peer) != "accepted") {
-            notice = "Chat request must be accepted before sending."
-            showContact = true
-        } else if (peer.isNotBlank()) {
-            scope.launch {
-                val remoteId = ChatSync.sendMessage(context, peer, sticker, true, 0L)
-                if (remoteId != null) {
-                    updateRemoteId(msg.id, remoteId)
-                } else {
-                    notice = "Saved locally. Send failed. Check connection or sign in again."
-                }
+        emojiOpen = false
+        scope.launch {
+            val remoteId = ChatSync.sendMessage(
+                context = context,
+                peerEmail = activePeer,
+                text = sticker,
+                sticker = true,
+                scheduledAt = 0L,
+                replyTo = msg.replyToText,
+            )
+            if (remoteId != null) {
+                updateRemoteId(msg.id, remoteId)
+            } else {
+                notice = "Send failed. Check connection or sign in again."
             }
         }
+    }
+
+    fun openThreadMedia(message: ChatMessage) {
+        if (!message.deletedForBoth) viewer = message
     }
 
     LaunchedEffect(Unit) {
         ChatSyncWorker.syncNow(context)
         runCatching { ChatSync.syncRequests(context) }
+        runCatching { ChatSync.pickup(context) }
+        messages = ChatVault.load(context)
         refreshRequests()
-        if (ChatSync.lastError.isNotBlank()) notice = "Could not sync. Open chat again to retry."
+        PrivateChatNotifier.clear(context)
+    }
+    LaunchedEffect(activePeer) {
+        if (activePeer.isNotBlank()) PrivateChatNotifier.clear(context)
+    }
+    LaunchedEffect(notice) {
+        if (notice.isNotBlank()) {
+            delay(3500)
+            notice = ""
+        }
     }
     LaunchedEffect(Unit) {
         while (true) {
@@ -721,6 +522,7 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                                 mediaBase64 = m.mediaBase64,
                                 mime = m.mime,
                                 durationMs = m.durationMs,
+                                replyTo = m.replyToText,
                             )
                             if (remoteId != null) updateRemoteId(m.id, remoteId)
                         }
@@ -737,14 +539,42 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
             delay(1000)
         }
     }
-    val visible = messages.filter {
-        it.scheduledAt == 0L && (query.isBlank() || it.text.contains(query, ignoreCase = true))
-    }
-    LaunchedEffect(visible.size) {
-        if (visible.isNotEmpty()) runCatching { listState.animateScrollToItem(visible.lastIndex + 3) }
-    }
 
-    val focusManager = LocalFocusManager.current
+    val inThread = activePeer.isNotBlank() && !newChatMode
+    val visible = messages.filter { m ->
+        m.peer == activePeer &&
+            m.scheduledAt == 0L &&
+            (query.isBlank() || messagePreview(m).contains(query, ignoreCase = true))
+    }
+    LaunchedEffect(visible.size, activePeer) {
+        if (inThread && visible.isNotEmpty()) runCatching { listState.animateScrollToItem(visible.lastIndex + 3) }
+    }
+    LaunchedEffect(visible.size, activePeer) {
+        if (inThread) PrivateChatNotifier.clear(context)
+    }
+    val replyTarget = messages.firstOrNull { it.id == replyToId }
+    val peerSet = ChatLockStore.allPeers(context) + messages.map { it.peer }.filter { it.isNotBlank() }
+    val threads = peerSet
+        .map { email ->
+            val msgs = messages.filter { it.peer == email && it.scheduledAt == 0L }
+            val last = msgs.maxByOrNull { it.ts }
+            val state = ChatLockStore.requestState(context, email)
+            ThreadSummary(
+                peer = email,
+                alias = ChatLockStore.aliasFor(context, email),
+                preview = when {
+                    last != null -> messagePreview(last)
+                    state == "pending_in" -> "Wants to chat with you"
+                    state == "pending_out" -> "Request sent"
+                    state == "accepted" -> "Start the conversation"
+                    else -> "No messages yet"
+                },
+                lastTs = last?.ts ?: 0L,
+                pending = state == "pending_in" || state == "pending_out",
+            )
+        }.filter { query.isBlank() || it.alias.contains(query, true) || it.preview.contains(query, true) }
+        .sortedByDescending { it.lastTs }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -759,321 +589,586 @@ fun PrivateChatDialog(onDismiss: () -> Unit) {
                         .navigationBarsPadding()
                         .imePadding(),
                 ) {
-                    ChatHeader(
-                        displayName = alias.ifBlank { if (peer.isBlank()) "New chat" else "Chat" },
-                        connected = peer.isNotBlank(),
-                        searchOpen = searchOpen,
-                        onBack = onDismiss,
-                        onSearch = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) query = ""
-                            showContact = false
-                        },
-                        onEdit = {
-                            showContact = !showContact
-                            searchOpen = false
-                        },
-                    )
-                    if (searchOpen) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it.take(100) },
-                            placeholder = { Text("Search") },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("chat_search"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(24.dp),
-                        )
-                    }
-                    if (showContact || peer.isBlank()) {
-                        ContactPanel(
-                            peer = peer,
-                            alias = alias,
-                            requestState = requestState,
-                            onPeer = { value ->
-                                peer = value.trim().lowercase().take(320)
-                                alias = ChatLockStore.aliasFor(context, peer)
-                                requestState = ChatLockStore.requestState(context, peer)
+                    if (!inThread && !newChatMode) {
+                        ChatHeader(
+                            title = "Chats",
+                            subtitle = "End-to-end encrypted",
+                            onBack = onDismiss,
+                            onSearch = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) query = ""
                             },
-                            onAlias = { alias = it.take(40) },
-                            onSave = {
-                                if (!peer.contains("@")) {
-                                    notice = "Enter a valid account email."
+                            onEdit = null,
+                            onNew = {
+                                newChatMode = true
+                                activePeer = ""
+                                peer = ""
+                                alias = ""
+                                requestState = ""
+                                showContact = false
+                                selectedId = ""
+                                query = ""
+                                notice = ""
+                            },
+                            searchOpen = searchOpen,
+                        )
+                        if (searchOpen) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it.take(100) },
+                                placeholder = { Text("Search") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 12.dp,
+                                        vertical = 4.dp,
+                                    ).testTag("chat_search"),
+                                singleLine = true,
+                                shape = RoundedCornerShape(24.dp),
+                            )
+                        }
+                        if (incomingRequests.isNotEmpty()) {
+                            IncomingRequestsCard(
+                                requests = incomingRequests,
+                                onAccept = { email -> respondToRequest(email, true) },
+                                onReject = { email -> respondToRequest(email, false) },
+                            )
+                        }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_list"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            if (threads.isEmpty()) {
+                                item { EmptyChatsCard() }
+                            } else {
+                                items(threads, key = { it.peer }) { thread ->
+                                    ThreadCard(thread = thread, onClick = { enterThread(thread.peer) })
+                                }
+                            }
+                        }
+                    } else {
+                        val headerTitle = if (newChatMode) "New chat" else alias.ifBlank { "Chat" }
+                        ChatHeader(
+                            title = headerTitle,
+                            subtitle = if (newChatMode) "Add a contact email" else "End-to-end encrypted",
+                            onBack = {
+                                if (newChatMode) {
+                                    newChatMode = false
+                                    showContact = false
                                 } else {
-                                    ChatLockStore.setPeerEmail(context, peer)
-                                    ChatLockStore.setAlias(context, peer, alias)
-                                    refreshRequests()
-                                    showContact = requestState != "accepted"
-                                    notice =
-                                        if (requestState ==
-                                            "accepted"
-                                        ) {
-                                            "Contact saved on this device."
-                                        } else {
-                                            "Contact saved. Send a chat request to start."
-                                        }
+                                    goList()
                                 }
                             },
-                            onSendRequest = { sendChatRequest() },
-                            onAccept = { respondToRequest(peer, true) },
-                            onReject = { respondToRequest(peer, false) },
+                            onSearch = {
+                                searchOpen = !searchOpen
+                                if (!searchOpen) query = ""
+                            },
+                            onEdit = { showContact = !showContact },
+                            onNew = null,
+                            searchOpen = searchOpen,
                         )
-                    }
-                    if (notice.isNotBlank()) {
-                        Text(
-                            text = notice,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.ink.copy(alpha = 0.78f),
-                            modifier = Modifier
-                                .padding(horizontal = 16.dp, vertical = 2.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.chip.copy(alpha = 0.86f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .testTag("chat_notice"),
-                        )
-                    }
-                    if (incomingRequests.isNotEmpty()) {
-                        IncomingRequestsCard(
-                            requests = incomingRequests,
-                            onAccept = { email -> respondToRequest(email, true) },
-                            onReject = { email -> respondToRequest(email, false) },
-                        )
-                    }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_screen"),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        var lastDate = ""
-                        visible.forEachIndexed { index, message ->
-                            val dateLabel = SimpleDateFormat(
-                                "MMMM d, yyyy",
-                                Locale.getDefault(),
-                            ).format(Date(message.ts))
-                            if (dateLabel != lastDate) {
-                                lastDate = dateLabel
-                                item(key = "date_${message.ts}_$index") { DatePill(dateLabel) }
-                            }
-                            item(key = message.id) {
-                                MessageRow(
-                                    message = message,
-                                    selected = selectedId == message.id,
-                                    onSelect = { selectedId = if (selectedId == message.id) "" else message.id },
-                                    onEdit = {
-                                        if (System.currentTimeMillis() - message.ts > 15 * 60 * 1000L) {
-                                            notice = "Edit window closed (15 minutes)."
-                                        } else {
-                                            editId = message.id
-                                            editText = message.text
+                        if (searchOpen) {
+                            OutlinedTextField(
+                                value = query,
+                                onValueChange = { query = it.take(100) },
+                                placeholder = { Text("Search in chat") },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 12.dp,
+                                        vertical = 4.dp,
+                                    ).testTag("chat_search"),
+                                singleLine = true,
+                                shape = RoundedCornerShape(24.dp),
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = showContact || newChatMode,
+                            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                        ) {
+                            ContactPanel(
+                                peer = peer,
+                                alias = alias,
+                                requestState = requestState,
+                                onPeer = { value ->
+                                    peer = value.trim().lowercase().take(320)
+                                    alias = ChatLockStore.aliasFor(context, peer)
+                                    requestState = ChatLockStore.requestState(context, peer)
+                                },
+                                onAlias = { alias = it.take(40) },
+                                onSave = {
+                                    if (!peer.contains("@")) {
+                                        notice = "Enter a valid account email."
+                                    } else {
+                                        val target = peer.trim().lowercase()
+                                        ChatLockStore.setPeerEmail(context, target)
+                                        ChatLockStore.setAlias(context, target, alias)
+                                        peer = target
+                                        activePeer = target
+                                        newChatMode = false
+                                        refreshRequests()
+                                        showContact = ChatLockStore.requestState(context, target) != "accepted"
+                                        notice = if (showContact) "Contact saved. Send a chat request to start." else ""
+                                    }
+                                },
+                                onSendRequest = { sendChatRequest() },
+                                onAccept = { respondToRequest(peer, true) },
+                                onReject = { respondToRequest(peer, false) },
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = notice.isNotBlank(),
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(150)),
+                        ) {
+                            Text(
+                                text = notice,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.ink.copy(alpha = 0.8f),
+                                modifier = Modifier
+                                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(colors.chip.copy(alpha = 0.86f))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    .testTag("chat_notice"),
+                            )
+                        }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("chat_screen"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            var lastDate = ""
+                            visible.forEachIndexed { index, message ->
+                                val dateLabel = SimpleDateFormat(
+                                    "MMMM d, yyyy",
+                                    Locale.getDefault(),
+                                ).format(Date(message.ts))
+                                if (dateLabel != lastDate) {
+                                    lastDate = dateLabel
+                                    item(key = "date_${message.ts}_$index") { DatePill(dateLabel) }
+                                }
+                                item(key = message.id) {
+                                    MessageRow(
+                                        message = message,
+                                        selected = menuMessageId == message.id,
+                                        onSelect = {
+                                            menuMessageId = if (menuMessageId ==
+                                                message.id
+                                            ) {
+                                                ""
+                                            } else {
+                                                message.id
+                                            }
+                                        },
+                                        onReply = {
+                                            replyToId = message.id
+                                            menuMessageId = ""
                                             notice = ""
-                                        }
-                                    },
-                                    onDeleteMe = {
-                                        persistLocal(messages.filterNot { it.id == message.id })
-                                        selectedId = ""
-                                    },
-                                    onDeleteBoth = {
-                                        if (message.remoteId.isNotBlank()) {
-                                            scope.launch { ChatSync.deleteRemote(context, message.remoteId) }
-                                        }
+                                        },
+                                        onOpenMedia = { openThreadMedia(message) },
+                                        onReaction = { emoji ->
+                                            val nextReaction = if (message.reaction == emoji) "" else emoji
+                                            persistLocal(
+                                                messages.map {
+                                                    if (it.id ==
+                                                        message.id
+                                                    ) {
+                                                        it.copy(reaction = nextReaction)
+                                                    } else {
+                                                        it
+                                                    }
+                                                },
+                                            )
+                                            menuMessageId = ""
+                                            if (message.remoteId.isNotBlank() && activePeer.isNotBlank()) {
+                                                scope.launch {
+                                                    ChatSync.sendReaction(
+                                                        context,
+                                                        activePeer,
+                                                        message.remoteId,
+                                                        nextReaction,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onEdit = {
+                                            if (System.currentTimeMillis() - message.ts > 15 * 60 * 1000L) {
+                                                notice = "Edit window closed (15 minutes)."
+                                            } else {
+                                                editId = message.id
+                                                editText = message.text
+                                            }
+                                            menuMessageId = ""
+                                        },
+                                        onDeleteMe = {
+                                            persistLocal(messages.filterNot { it.id == message.id })
+                                            if (replyToId == message.id) replyToId = ""
+                                            menuMessageId = ""
+                                        },
+                                        onDeleteBoth = {
+                                            if (message.remoteId.isNotBlank()) {
+                                                scope.launch { ChatSync.deleteRemote(context, message.remoteId) }
+                                            }
+                                            persistLocal(
+                                                messages.map {
+                                                    if (it.id == message.id) {
+                                                        it.copy(
+                                                            deletedForBoth = true,
+                                                            text = "",
+                                                            editedAt = 0L,
+                                                            replyToText = "",
+                                                        )
+                                                    } else {
+                                                        it
+                                                    }
+                                                },
+                                            )
+                                            menuMessageId = ""
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                        if (editId.isNotBlank()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedTextField(
+                                    value = editText,
+                                    onValueChange = { editText = it.take(500) },
+                                    modifier = Modifier.weight(1f).testTag("chat_edit_field"),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(18.dp),
+                                )
+                                PillChip(
+                                    text = stringResource(R.string.chat_save_edit),
+                                    selected = true,
+                                    onClick = {
+                                        val editedText = editText.trim()
+                                        val target = messages.firstOrNull { it.id == editId }
                                         persistLocal(
                                             messages.map {
-                                                if (it.id == message.id) {
-                                                    it.copy(deletedForBoth = true, text = "", editedAt = 0L)
+                                                if (it.id == editId) {
+                                                    it.copy(text = editedText, editedAt = System.currentTimeMillis())
                                                 } else {
                                                     it
                                                 }
                                             },
                                         )
-                                        selectedId = ""
+                                        if (target != null && target.remoteId.isNotBlank()) {
+                                            scope.launch {
+                                                ChatSync.updateRemoteMessage(
+                                                    context,
+                                                    target.remoteId,
+                                                    editedText,
+                                                    target.sticker,
+                                                )
+                                            }
+                                        }
+                                        editId = ""
+                                        editText = ""
                                     },
+                                    modifier = Modifier.testTag("chat_save_edit"),
                                 )
                             }
                         }
-                    }
-                    if (editId.isNotBlank()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(EqSpacing.xs),
-                            verticalAlignment = Alignment.CenterVertically,
+                        AnimatedVisibility(
+                            visible = replyTarget != null,
+                            enter =
+                                expandVertically(tween(160)) + fadeIn(tween(140)),
+                            exit =
+                                shrinkVertically(tween(140)) + fadeOut(tween(100)),
+                        ) {
+                            if (replyTarget != null) {
+                                ReplyBar(target = replyTarget, onCancel = { replyToId = "" })
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = scheduleOpen,
+                            enter = expandVertically(tween(160)),
+                            exit = shrinkVertically(tween(140)),
                         ) {
                             OutlinedTextField(
-                                value = editText,
-                                onValueChange = { editText = it.take(500) },
-                                modifier = Modifier.weight(1f).testTag("chat_edit_field"),
+                                value = scheduleText,
+                                onValueChange = { scheduleText = it.filter(Char::isDigit).take(3) },
+                                placeholder = { Text(stringResource(R.string.chat_schedule_min)) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(
+                                        horizontal = 12.dp,
+                                        vertical = 4.dp,
+                                    ).testTag("chat_schedule_minutes"),
                                 singleLine = true,
                                 shape = RoundedCornerShape(18.dp),
                             )
-                            PillChip(
-                                text = stringResource(R.string.chat_save_edit),
-                                selected = true,
-                                onClick = {
-                                    val editedText = editText.trim()
-                                    val target = messages.firstOrNull { it.id == editId }
-                                    persistLocal(
-                                        messages.map {
-                                            if (it.id == editId) {
-                                                it.copy(text = editedText, editedAt = System.currentTimeMillis())
-                                            } else {
-                                                it
-                                            }
-                                        },
+                        }
+                        AnimatedVisibility(
+                            visible = attachOpen,
+                            enter = slideInVertically(tween(180)) { it / 3 } + fadeIn(tween(140)),
+                            exit = slideOutVertically(tween(140)) { it / 3 } + fadeOut(tween(100)),
+                        ) {
+                            AttachMenu(
+                                onPhoto = {
+                                    attachOpen = false
+                                    imageLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                     )
-                                    if (target != null && target.remoteId.isNotBlank()) {
-                                        scope.launch {
-                                            ChatSync.updateRemoteMessage(
-                                                context,
-                                                target.remoteId,
-                                                editedText,
-                                                target.sticker,
-                                            )
-                                        }
-                                    }
-                                    editId = ""
-                                    editText = ""
                                 },
-                                modifier = Modifier.testTag("chat_save_edit"),
+                                onVideo = {
+                                    attachOpen = false
+                                    videoLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
+                                    )
+                                },
+                                onVoice = {
+                                    attachOpen = false
+                                    focusManager.clearFocus()
+                                    requestVoice()
+                                },
+                                onSchedule = {
+                                    attachOpen = false
+                                    scheduleOpen = !scheduleOpen
+                                },
                             )
                         }
-                    }
-                    if (scheduleOpen) {
-                        OutlinedTextField(
-                            value = scheduleText,
-                            onValueChange = { scheduleText = it.filter(Char::isDigit).take(3) },
-                            placeholder = { Text(stringResource(R.string.chat_schedule_min)) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .testTag("chat_schedule_minutes"),
-                            singleLine = true,
-                            shape = RoundedCornerShape(18.dp),
-                        )
-                    }
-                    if (attachOpen) {
-                        AttachMenu(
+                        TelegramComposer(
+                            input = input,
+                            emojiOpen = emojiOpen,
+                            recording = recording,
+                            onInput = { input = it.take(2000) },
                             onPhoto = {
-                                attachOpen = false
+                                focusManager.clearFocus()
                                 imageLauncher.launch(
                                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                                 )
                             },
-                            onVideo = {
+                            onSmile = {
+                                emojiOpen = !emojiOpen
                                 attachOpen = false
-                                videoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                )
+                                if (emojiOpen) focusManager.clearFocus()
                             },
-                            onVoice = {
-                                attachOpen = false
+                            onAttach = {
+                                attachOpen = !attachOpen
+                                if (attachOpen) focusManager.clearFocus()
+                            },
+                            onMic = {
                                 focusManager.clearFocus()
+                                ChatLockStore.touch(context)
                                 requestVoice()
                             },
-                            onSchedule = {
-                                attachOpen = false
-                                scheduleOpen = !scheduleOpen
-                            },
-                        )
-                    }
-                    TelegramComposer(
-                        input = input,
-                        emojiOpen = emojiOpen,
-                        recording = recording,
-                        onInput = { input = it.take(2000) },
-                        onPhoto = {
-                            focusManager.clearFocus()
-                            imageLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                            )
-                        },
-                        onSmile = {
-                            emojiOpen = !emojiOpen
-                            attachOpen = false
-                            if (emojiOpen) focusManager.clearFocus()
-                        },
-                        onAttach = {
-                            attachOpen = !attachOpen
-                            if (attachOpen) focusManager.clearFocus()
-                        },
-                        onMic = {
-                            focusManager.clearFocus()
-                            ChatLockStore.touch(context)
-                            requestVoice()
-                        },
-                        onSend = {
-                            if (peer.isNotBlank() && ChatLockStore.requestState(context, peer) != "accepted") {
-                                notice = "Send a chat request first; chat unlocks after it is accepted."
-                                showContact = true
-                            } else {
-                                val minutes = if (scheduleOpen) scheduleText.toIntOrNull()?.coerceIn(1, 1440) else null
-                                val now = System.currentTimeMillis()
-                                val textToSend = input.trim()
-                                val message = ChatMessage(
-                                    id = java.util.UUID
-                                        .randomUUID()
-                                        .toString(),
-                                    text = textToSend,
-                                    ts = if (minutes != null) 0L else now,
-                                    scheduledAt = if (minutes != null) now + minutes * 60_000L else 0L,
-                                    peer = peer,
-                                )
-                                persistLocal(messages + message)
-                                input = ""
-                                scheduleText = ""
-                                scheduleOpen = false
-                                emojiOpen = false
-                                ChatLockStore.touch(context)
-                                notice = if (minutes != null) "Message scheduled in $minutes min." else ""
-                                if (peer.isNotBlank() && minutes == null) {
-                                    scope.launch {
-                                        val remoteId = ChatSync.sendMessage(context, peer, textToSend, false, 0L)
-                                        if (remoteId != null) {
-                                            updateRemoteId(message.id, remoteId)
-                                            notice = "Encrypted and sent."
-                                        } else {
-                                            notice = "Saved locally. Send failed. Check connection or sign in again."
+                            onSend = {
+                                if (ChatLockStore.requestState(context, activePeer) != "accepted") {
+                                    notice = "Send a chat request first; chat unlocks after it is accepted."
+                                    showContact = true
+                                } else {
+                                    val minutes = if (scheduleOpen) {
+                                        scheduleText.toIntOrNull()?.coerceIn(
+                                            1,
+                                            1440,
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    val textToSend = input.trim()
+                                    val replyText = replySnippet()
+                                    val message = ChatMessage(
+                                        id = java.util.UUID
+                                            .randomUUID()
+                                            .toString(),
+                                        text = textToSend,
+                                        ts = if (minutes != null) 0L else now,
+                                        scheduledAt = if (minutes != null) now + minutes * 60_000L else 0L,
+                                        peer = activePeer,
+                                        replyToText = replyText,
+                                    )
+                                    persistLocal(messages + message)
+                                    input = ""
+                                    scheduleText = ""
+                                    scheduleOpen = false
+                                    emojiOpen = false
+                                    ChatLockStore.touch(context)
+                                    if (minutes != null) notice = "Message scheduled in $minutes min."
+                                    if (minutes == null) {
+                                        scope.launch {
+                                            val remoteId = ChatSync.sendMessage(
+                                                context = context,
+                                                peerEmail = activePeer,
+                                                text = textToSend,
+                                                sticker = false,
+                                                scheduledAt = 0L,
+                                                replyTo = replyText,
+                                            )
+                                            if (remoteId != null) {
+                                                updateRemoteId(message.id, remoteId)
+                                                notice = ""
+                                            } else {
+                                                notice = "Send failed. Check connection or sign in again."
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        },
-                    )
-                    if (emojiOpen) {
-                        EmojiPanel(
-                            tab = emojiTab,
-                            onTab = { emojiTab = it },
-                            onEmoji = { sticker -> sendSticker(sticker) },
-                            onPhoto = {
-                                focusManager.clearFocus()
-                                imageLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                )
                             },
-                            onVideo = {
-                                focusManager.clearFocus()
-                                videoLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly),
-                                )
-                            },
-                            onClose = { emojiOpen = false },
                         )
+                        AnimatedVisibility(
+                            visible = emojiOpen,
+                            enter = slideInVertically(tween(220)) { it } + fadeIn(tween(150)),
+                            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(120)),
+                        ) {
+                            EmojiPanel(
+                                tab = emojiTab,
+                                onTab = { emojiTab = it },
+                                onEmoji = { sticker -> sendSticker(sticker) },
+                                onClose = { emojiOpen = false },
+                            )
+                        }
                     }
                 }
             }
+        }
+    }
+    viewer?.let { message ->
+        MediaViewer(message = message, onDismiss = { viewer = null })
+    }
+}
+
+@Composable
+private fun ThreadCard(
+    thread: ThreadSummary,
+    onClick: () -> Unit,
+) {
+    val colors = LocalEqColors.current
+    val name = thread.alias.ifBlank { "Unnamed chat" }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .eqGlassSurface(shape = RoundedCornerShape(24.dp), elevated = true)
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .testTag("chat_thread_${thread.peer}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(48.dp).clip(CircleShape).background(colors.accentContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                name.take(1).uppercase(),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = colors.ink,
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = thread.preview,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (thread.pending) colors.accent else colors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (thread.lastTs > 0) {
+            Text(
+                text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(thread.lastTs)),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.secondaryText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyChatsCard() {
+    val colors = LocalEqColors.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .eqGlassSurface(shape = RoundedCornerShape(24.dp), elevated = true)
+            .clip(RoundedCornerShape(24.dp))
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            "No chats yet",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = colors.ink,
+        )
+        Text(
+            "Tap + to add a contact by account email and set the name only you see.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.secondaryText,
+        )
+    }
+}
+
+@Composable
+private fun ReplyBar(
+    target: ChatMessage,
+    onCancel: () -> Unit,
+) {
+    val colors = LocalEqColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .eqGlassSurface(shape = RoundedCornerShape(18.dp), elevated = false)
+            .clip(RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .testTag("chat_reply_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(width = 3.dp, height = 28.dp).clip(RoundedCornerShape(2.dp)).background(colors.accent))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "Reply to ${if (target.mine) "you" else "contact"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.accent,
+            )
+            Text(
+                messagePreview(target),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onCancel, modifier = Modifier.size(32.dp).testTag("chat_reply_cancel")) {
+            Icon(
+                EqIcons.Close,
+                contentDescription = "Cancel reply",
+                tint = colors.secondaryText,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
 
 @Composable
 private fun ChatHeader(
-    displayName: String,
-    connected: Boolean,
-    searchOpen: Boolean,
+    title: String,
+    subtitle: String,
     onBack: () -> Unit,
     onSearch: () -> Unit,
-    onEdit: () -> Unit,
+    onEdit: (() -> Unit)?,
+    onNew: (() -> Unit)?,
+    searchOpen: Boolean,
 ) {
     val colors = LocalEqColors.current
     Row(
@@ -1083,8 +1178,9 @@ private fun ChatHeader(
     ) {
         Box(
             modifier = Modifier
-                .size(46.dp)
-                .eqGlassSurface(shape = CircleShape, elevated = true)
+                .size(
+                    46.dp,
+                ).eqGlassSurface(shape = CircleShape, elevated = true)
                 .clip(CircleShape)
                 .clickable(onClick = onBack),
             contentAlignment = Alignment.Center,
@@ -1098,26 +1194,29 @@ private fun ChatHeader(
         }
         Row(
             modifier = Modifier
-                .weight(1f)
-                .eqGlassSurface(shape = RoundedCornerShape(28.dp), elevated = true)
-                .clip(RoundedCornerShape(28.dp))
+                .weight(
+                    1f,
+                ).eqGlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    elevated = true,
+                ).clip(RoundedCornerShape(28.dp))
                 .padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(
-                modifier = Modifier.size(38.dp).clip(CircleShape).background(colors.accentContainer),
+                Modifier.size(38.dp).clip(CircleShape).background(colors.accentContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    displayName.take(1).uppercase(),
+                    title.take(1).uppercase(),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.ink,
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = displayName,
+                    title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = colors.ink,
                     maxLines = 1,
@@ -1125,7 +1224,7 @@ private fun ChatHeader(
                     modifier = Modifier.testTag("chat_title"),
                 )
                 Text(
-                    text = if (connected) "end-to-end encrypted" else "add a contact email",
+                    subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.secondaryText,
                     maxLines = 1,
@@ -1135,8 +1234,10 @@ private fun ChatHeader(
         }
         Row(
             modifier = Modifier
-                .eqGlassSurface(shape = RoundedCornerShape(28.dp), elevated = true)
-                .clip(RoundedCornerShape(28.dp))
+                .eqGlassSurface(
+                    shape = RoundedCornerShape(28.dp),
+                    elevated = true,
+                ).clip(RoundedCornerShape(28.dp))
                 .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1148,13 +1249,25 @@ private fun ChatHeader(
                     modifier = Modifier.size(21.dp),
                 )
             }
-            IconButton(onClick = onEdit, modifier = Modifier.testTag("chat_contact_toggle")) {
-                Icon(
-                    EqIcons.Edit,
-                    contentDescription = "Edit contact",
-                    tint = colors.ink,
-                    modifier = Modifier.size(21.dp),
-                )
+            if (onEdit != null) {
+                IconButton(onClick = onEdit, modifier = Modifier.testTag("chat_contact_toggle")) {
+                    Icon(
+                        EqIcons.Edit,
+                        contentDescription = "Edit contact",
+                        tint = colors.ink,
+                        modifier = Modifier.size(21.dp),
+                    )
+                }
+            }
+            if (onNew != null) {
+                IconButton(onClick = onNew, modifier = Modifier.testTag("chat_new")) {
+                    Icon(
+                        EqIcons.Add,
+                        contentDescription = "New chat",
+                        tint = colors.ink,
+                        modifier = Modifier.size(23.dp),
+                    )
+                }
             }
         }
     }
@@ -1174,8 +1287,7 @@ private fun ChatWallpaper(modifier: Modifier = Modifier) {
             var col = 0
             var x = step * 0.35f
             while (x < w) {
-                val kind = (row * 7 + col * 3) % 6
-                when (kind) {
+                when ((row * 7 + col * 3) % 6) {
                     0 -> {
                         drawCircle(stroke, radius = step * 0.16f, center = Offset(x, y), style = Stroke(2.2f))
                     }
@@ -1282,9 +1394,11 @@ private fun DatePill(label: String) {
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = colors.ink.copy(alpha = 0.9f),
             modifier = Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.chip.copy(alpha = 0.86f))
-                .padding(horizontal = 12.dp, vertical = 5.dp)
+                .clip(
+                    RoundedCornerShape(16.dp),
+                ).background(
+                    colors.chip.copy(alpha = 0.86f),
+                ).padding(horizontal = 12.dp, vertical = 5.dp)
                 .testTag("chat_date_pill"),
         )
     }
@@ -1303,6 +1417,17 @@ private fun TelegramComposer(
     onSend: () -> Unit,
 ) {
     val colors = LocalEqColors.current
+    val sendScale by animateFloatAsState(
+        if (input.isNotBlank() ||
+            recording
+        ) {
+            1f
+        } else {
+            0.9f
+        },
+        tween(160),
+        label = "sendScale",
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1339,11 +1464,7 @@ private fun TelegramComposer(
             decorationBox = { inner ->
                 Box(modifier = Modifier.padding(vertical = 8.dp)) {
                     if (input.isEmpty()) {
-                        Text(
-                            text = "Message",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = colors.secondaryText,
-                        )
+                        Text("Message", style = MaterialTheme.typography.bodyLarge, color = colors.secondaryText)
                     }
                     inner()
                 }
@@ -1360,8 +1481,11 @@ private fun TelegramComposer(
             }
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
+                    .size(
+                        44.dp,
+                    ).scale(
+                        sendScale,
+                    ).clip(CircleShape)
                     .background(colors.accent)
                     .clickable(onClick = onMic)
                     .testTag("chat_voice_toggle"),
@@ -1377,11 +1501,17 @@ private fun TelegramComposer(
         } else {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(colors.accent)
-                    .clickable(onClick = if (recording) onMic else onSend)
-                    .testTag(if (recording) "chat_voice_toggle" else "chat_send"),
+                    .size(
+                        44.dp,
+                    ).scale(
+                        sendScale,
+                    ).clip(
+                        CircleShape,
+                    ).background(
+                        colors.accent,
+                    ).clickable(
+                        onClick = if (recording) onMic else onSend,
+                    ).testTag(if (recording) "chat_voice_toggle" else "chat_send"),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1402,7 +1532,6 @@ private fun AttachMenu(
     onVoice: () -> Unit,
     onSchedule: () -> Unit,
 ) {
-    val colors = LocalEqColors.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1429,8 +1558,9 @@ private fun AttachRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clickable(
+                onClick = onClick,
+            ).padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag("chat_attach_${label.lowercase().replace(" ", "_")}"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -1446,17 +1576,16 @@ private fun EmojiPanel(
     tab: String,
     onTab: (String) -> Unit,
     onEmoji: (String) -> Unit,
-    onPhoto: () -> Unit,
-    onVideo: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = LocalEqColors.current
+    var companionStyle by rememberSaveable { mutableStateOf(EqCompanionStyle.BAKHRI.name) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(250.dp)
+            .height(310.dp)
             .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
-            .background(colors.chip.copy(alpha = 0.94f))
+            .background(colors.chip.copy(alpha = 0.95f))
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("chat_emoji_panel"),
     ) {
@@ -1472,31 +1601,94 @@ private fun EmojiPanel(
                             emoji,
                             fontSize = 32.sp,
                             modifier = Modifier
-                                .clip(CircleShape)
-                                .clickable { onEmoji(emoji) }
+                                .clip(
+                                    CircleShape,
+                                ).clickable { onEmoji(emoji) }
                                 .padding(6.dp)
                                 .testTag("chat_sticker_emoji"),
                         )
                     }
                 }
             } else {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    listOf("heart", "star", "sparkle", "fire").forEach { sticker ->
-                        PillChip(
-                            text = sticker,
-                            onClick = { onEmoji(sticker) },
-                            modifier = Modifier.testTag("chat_sticker_$sticker"),
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        EqCompanionStyle.entries.forEach { style ->
+                            PillChip(
+                                text = style.name.lowercase().replaceFirstChar { it.uppercase() },
+                                selected = companionStyle == style.name,
+                                onClick = { companionStyle = style.name },
+                                modifier = Modifier.testTag("chat_companion_style_${style.name}"),
+                            )
+                        }
+                    }
+                    val style = EqCompanionStyle.valueOf(companionStyle)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        listOf(
+                            LumiMood.HAPPY to "Smile",
+                            LumiMood.HOP to "Hop",
+                            LumiMood.IDLE to "Chill",
+                            LumiMood.DRINK to "Drink",
+                            LumiMood.SLEEPY to "Sleepy",
+                        ).forEach { (mood, label) ->
+                            var tapPlay by remember(companionStyle, mood) { mutableStateOf(0) }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(colors.background.copy(alpha = 0.25f))
+                                    .clickable {
+                                        tapPlay++
+                                        onEmoji(companionStickerKey(style, mood))
+                                    }.padding(6.dp)
+                                    .testTag("chat_companion_${style.name}_${mood.name}"),
+                            ) {
+                                CompanionStickerVisual(
+                                    style = style,
+                                    mood = mood,
+                                    play = if (tapPlay == 0) 1 else tapPlay,
+                                    modifier = Modifier.size(76.dp),
+                                )
+                                Text(label, style = MaterialTheme.typography.labelSmall, color = colors.ink)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        stickerItems.forEach { sticker ->
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        onEmoji(sticker.key)
+                                    }.padding(4.dp)
+                                    .testTag("chat_sticker_${sticker.key}"),
+                            ) {
+                                StickerArt(sticker, 46.dp)
+                                Text(
+                                    sticker.key.replaceFirstChar {
+                                        it.uppercase()
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.secondaryText,
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
         Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1505,20 +1697,10 @@ private fun EmojiPanel(
                     text = item,
                     selected = tab == item,
                     onClick = { onTab(item) },
-                    modifier = Modifier.padding(horizontal = 3.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
-            PillChip(
-                text = "Photos",
-                onClick = onPhoto,
-                modifier = Modifier.padding(horizontal = 3.dp).testTag("chat_pick_photo"),
-            )
-            PillChip(
-                text = "Videos",
-                onClick = onVideo,
-                modifier = Modifier.padding(horizontal = 3.dp).testTag("chat_pick_video"),
-            )
-            PillChip(text = "Close", onClick = onClose, modifier = Modifier.padding(horizontal = 3.dp))
+            PillChip(text = "Close", onClick = onClose, modifier = Modifier.padding(horizontal = 4.dp))
         }
     }
 }
@@ -1557,12 +1739,7 @@ private fun ContactPanel(
                 singleLine = true,
                 shape = RoundedCornerShape(16.dp),
             )
-            PillChip(
-                text = "Save",
-                selected = true,
-                onClick = onSave,
-                modifier = Modifier.testTag("chat_contact_save"),
-            )
+            PillChip(text = "Save", selected = true, onClick = onSave, modifier = Modifier.testTag("chat_contact_save"))
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1577,7 +1754,7 @@ private fun ContactPanel(
                 else -> "A chat request must be accepted before messaging."
             }
             Text(
-                text = statusText,
+                statusText,
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.ink,
                 modifier = Modifier.weight(1f).testTag("chat_request_status"),
@@ -1608,7 +1785,7 @@ private fun ContactPanel(
             }
         }
         Text(
-            text = "Only this name is shown here; the account email stays hidden in the chat header.",
+            "Only the name you set is shown in chat lists and headers; the account email stays private.",
             style = MaterialTheme.typography.labelSmall,
             color = colors.secondaryText,
         )
@@ -1655,365 +1832,6 @@ private fun IncomingRequestsCard(
                     onClick = { onReject(email) },
                     modifier = Modifier.testTag("chat_request_reject"),
                 )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MessageRow(
-    message: ChatMessage,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onEdit: () -> Unit,
-    onDeleteMe: () -> Unit,
-    onDeleteBoth: () -> Unit,
-) {
-    val colors = LocalEqColors.current
-    val mine = message.mine
-    val emojiSticker = message.sticker && message.mediaType.isBlank() && message.text.any { it.code > 127 }
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Column(horizontalAlignment = if (mine) Alignment.End else Alignment.Start) {
-            val bubbleColor = when {
-                emojiSticker -> Color.Transparent
-                mine -> colors.accent
-                else -> colors.chip
-            }
-            val shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (mine) 18.dp else 4.dp,
-                bottomEnd = if (mine) 4.dp else 18.dp,
-            )
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 300.dp)
-                    .clip(shape)
-                    .background(bubbleColor)
-                    .then(if (selected) Modifier.border(1.5.dp, colors.accent, shape) else Modifier)
-                    .clickable(onClick = onSelect)
-                    .padding(if (emojiSticker) 4.dp else 8.dp)
-                    .testTag("chat_message"),
-                horizontalAlignment = if (mine) Alignment.End else Alignment.Start,
-            ) {
-                val metaColor = if (mine) colors.onAccent.copy(alpha = 0.78f) else colors.secondaryText
-                val timeLabel = if (message.ts > 0) {
-                    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(message.ts))
-                } else {
-                    "Scheduled"
-                }
-                val textColor = if (mine) colors.onAccent else colors.ink
-                if (emojiSticker) {
-                    ChatBubbleContent(message, true)
-                } else if (message.mediaType.isBlank() && !message.deletedForBoth) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(1.dp),
-                    ) {
-                        Text(
-                            text = if (message.sticker) {
-                                message.text.replaceFirstChar { it.uppercase() } + " sticker"
-                            } else {
-                                message.text
-                            },
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (message.sticker) FontWeight.Bold else FontWeight.Normal,
-                            ),
-                            color = textColor,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            modifier = Modifier.padding(top = 3.dp),
-                        ) {
-                            if (message.editedAt > 0) {
-                                Text("edited", fontSize = 10.sp, color = metaColor)
-                            }
-                            Text(timeLabel, fontSize = 10.sp, color = metaColor)
-                            DeliveryTicks(message, metaColor)
-                        }
-                    }
-                } else {
-                    ChatBubbleContent(message, false)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(top = 2.dp),
-                    ) {
-                        if (message.editedAt > 0 && !message.deletedForBoth) {
-                            Text("edited", fontSize = 10.sp, color = metaColor)
-                        }
-                        Text(timeLabel, fontSize = 10.sp, color = metaColor)
-                        DeliveryTicks(message, metaColor)
-                    }
-                }
-            }
-            if (selected && !message.deletedForBoth) {
-                Row(
-                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (message.mediaType.isBlank()) {
-                        PillChip(
-                            text = stringResource(R.string.chat_edit),
-                            onClick = onEdit,
-                            modifier = Modifier.testTag("chat_edit"),
-                        )
-                    }
-                    PillChip(
-                        text = stringResource(R.string.chat_delete_me),
-                        onClick = onDeleteMe,
-                        modifier = Modifier.testTag("chat_delete_me"),
-                    )
-                    PillChip(
-                        text = stringResource(R.string.chat_delete_both),
-                        onClick = onDeleteBoth,
-                        modifier = Modifier.testTag("chat_delete_both"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeliveryTicks(
-    message: ChatMessage,
-    tint: Color,
-) {
-    if (!message.mine || message.ts <= 0L || message.remoteId.isBlank()) return
-    Icon(
-        imageVector = if (message.delivered) ChatIcons.DoubleCheck else ChatIcons.Check,
-        contentDescription = if (message.delivered) "Delivered" else "Sent",
-        tint = tint,
-        modifier = Modifier.size(14.dp).testTag(if (message.delivered) "chat_tick_delivered" else "chat_tick_sent"),
-    )
-}
-
-@Composable
-private fun ChatBubbleContent(
-    message: ChatMessage,
-    emojiSticker: Boolean,
-) {
-    val colors = LocalEqColors.current
-    val textColor = if (message.mine) colors.onAccent else colors.ink
-    when {
-        message.deletedForBoth -> {
-            Text(
-                stringResource(R.string.chat_deleted_message),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (message.mine) colors.onAccent else colors.secondaryText,
-            )
-        }
-
-        message.mediaType == "image" -> {
-            ImageContent(message)
-        }
-
-        message.mediaType == "voice" -> {
-            VoiceContent(message)
-        }
-
-        message.mediaType == "video" -> {
-            VideoContent(message)
-        }
-
-        emojiSticker -> {
-            Text(message.text, fontSize = 44.sp, modifier = Modifier.testTag("chat_sticker_bubble"))
-        }
-
-        else -> {
-            Text(
-                text = if (message.sticker) {
-                    message.text.replaceFirstChar {
-                        it.uppercase()
-                    } + " sticker"
-                } else {
-                    message.text
-                },
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontWeight = if (message.sticker) FontWeight.Bold else FontWeight.Normal,
-                ),
-                color = textColor,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ImageContent(message: ChatMessage) {
-    val colors = LocalEqColors.current
-    val bitmap = remember(message.mediaBase64) {
-        runCatching {
-            val bytes = Base64.decode(message.mediaBase64, Base64.NO_WRAP)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }.getOrNull()
-    }
-    if (bitmap != null) {
-        Image(
-            bitmap = bitmap,
-            contentDescription = "Photo attachment",
-            modifier = Modifier
-                .width(
-                    260.dp,
-                ).heightIn(max = 240.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .testTag("chat_image"),
-            contentScale = ContentScale.Crop,
-        )
-    } else {
-        Text("Photo unavailable", color = colors.secondaryText)
-    }
-}
-
-@Composable
-private fun VoiceContent(message: ChatMessage) {
-    val context = LocalContext.current
-    val colors = LocalEqColors.current
-    val mine = message.mine
-    val tint = if (mine) colors.onAccent else colors.ink
-    var playing by remember(message.id) { mutableStateOf(false) }
-    var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
-
-    fun stopPlayback() {
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        player = null
-        playing = false
-    }
-    DisposableEffect(message.id) { onDispose { stopPlayback() } }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = Modifier.testTag("chat_voice_bubble"),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(
-                    34.dp,
-                ).clip(
-                    CircleShape,
-                ).background(if (mine) colors.onAccent.copy(alpha = 0.2f) else colors.accentContainer)
-                .clickable {
-                    if (playing) {
-                        stopPlayback()
-                    } else {
-                        val bytes = runCatching { Base64.decode(message.mediaBase64, Base64.NO_WRAP) }.getOrNull()
-                        if (bytes != null) {
-                            val file = File(context.cacheDir, "chat_play_${message.id}.m4a")
-                            runCatching {
-                                file.writeBytes(bytes)
-                                val mp = MediaPlayer()
-                                mp.setDataSource(file.absolutePath)
-                                mp.prepare()
-                                mp.setOnCompletionListener {
-                                    runCatching { mp.release() }
-                                    player = null
-                                    playing = false
-                                }
-                                mp.start()
-                                player = mp
-                                playing = true
-                            }.onFailure { stopPlayback() }
-                        }
-                    }
-                }.testTag("chat_voice_play"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (playing) ChatIcons.Pause else ChatIcons.Play,
-                contentDescription = "Voice note",
-                tint = tint,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(6, 12, 8, 16, 10, 14, 7, 12, 9, 5).forEach { h ->
-                Box(
-                    Modifier
-                        .width(2.dp)
-                        .height(h.dp)
-                        .clip(CircleShape)
-                        .background(tint.copy(alpha = 0.65f)),
-                )
-            }
-        }
-        Text("${message.durationMs / 1000}s", style = MaterialTheme.typography.labelSmall, color = tint)
-    }
-}
-
-@Suppress("UnusedParameter")
-@Composable
-private fun VideoContent(message: ChatMessage) {
-    val context = LocalContext.current
-    val colors = LocalEqColors.current
-    var expanded by remember(message.id) { mutableStateOf(false) }
-    var videoFile by remember(message.id) { mutableStateOf<File?>(null) }
-    DisposableEffect(message.id) {
-        onDispose {
-            videoFile?.let { runCatching { it.delete() } }
-        }
-    }
-    Box(
-        modifier = Modifier
-            .width(260.dp)
-            .height(210.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.Black)
-            .clickable {
-                if (!expanded) {
-                    val bytes = runCatching { Base64.decode(message.mediaBase64, Base64.NO_WRAP) }.getOrNull()
-                    if (bytes != null) {
-                        val file = File(context.cacheDir, "chat_video_${message.id}.mp4").apply { writeBytes(bytes) }
-                        videoFile = file
-                        expanded = true
-                    }
-                } else {
-                    expanded = false
-                }
-            }.testTag("chat_video"),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (expanded && videoFile != null) {
-            AndroidView(
-                factory = { ctx ->
-                    VideoView(ctx).apply {
-                        layoutParams =
-                            ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                            )
-                        setVideoPath(videoFile!!.absolutePath)
-                        setMediaController(MediaController(ctx).also { it.setAnchorView(this) })
-                        setOnPreparedListener {
-                            it.isLooping = false
-                            start()
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    Modifier.size(50.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.22f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        ChatIcons.Play,
-                        contentDescription = "Play video",
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Text("Video", color = colors.onAccent, style = MaterialTheme.typography.labelMedium)
             }
         }
     }

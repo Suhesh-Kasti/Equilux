@@ -47,6 +47,7 @@ private data class Series(
     val labelRes: Int,
     val color: Color,
     val values: List<Float>,
+    val referenceMax: Float,
 )
 
 @Composable
@@ -71,21 +72,25 @@ fun TodayWeekInfographic(
             R.string.today_week_steps,
             colors.accent,
             days.map { it.steps.toFloat() },
+            10_000f,
         ),
         Series(
             R.string.today_week_calories,
             Color(0xFFFF8A65),
             days.map { it.caloriesKcal.toFloat() },
+            2_000f,
         ),
         Series(
             R.string.today_week_sleep,
             Color(0xFF9B8CFF),
             days.map { it.sleepMinutes.toFloat() },
+            480f,
         ),
         Series(
             R.string.today_week_workout,
             Color(0xFF34D399),
             days.map { it.workoutMinutes.toFloat() },
+            45f,
         ),
     )
     Column(
@@ -156,7 +161,7 @@ fun TodayWeekInfographic(
                 )
             }
             series.forEach { item ->
-                val peak = max(1f, item.values.maxOrNull() ?: 1f)
+                val peak = maxOf(item.referenceMax, item.values.maxOrNull() ?: 0f, 1f)
                 val points = item.values.mapIndexed { index, value ->
                     Offset(x(index), baseline - chartHeight * (value / peak).coerceIn(0f, 1f))
                 }
